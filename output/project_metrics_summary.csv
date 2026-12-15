@@ -1,0 +1,18 @@
+module,metric,count_or_n,mean,std,min,median,max,notes
+Nail_Image_Features,B,10,138.56,2.6,134.16,138.5,143.09,"Clustered (n=5 warm, n=5 hue-wraparound); corr(R,V)=1.0"
+Nail_Image_Features,G,10,146.33,19.84,121.84,146.07,171.59,"Clustered (n=5 warm, n=5 hue-wraparound); corr(R,V)=1.0"
+Nail_Image_Features,R,10,195.19,35.16,158.99,196.94,229.5,"Clustered (n=5 warm, n=5 hue-wraparound); corr(R,V)=1.0"
+Nail_Image_Features,H,10,67.01,63.63,7.93,58.83,170.05,"Clustered (n=5 warm, n=5 hue-wraparound); corr(R,V)=1.0"
+Nail_Image_Features,S,10,78.34,22.99,49.78,83.77,102.86,"Clustered (n=5 warm, n=5 hue-wraparound); corr(R,V)=1.0"
+Nail_Image_Features,V,10,195.19,35.16,158.99,196.94,229.5,"Clustered (n=5 warm, n=5 hue-wraparound); corr(R,V)=1.0"
+Capillary_Video_Series,B,47,141.66,8.93,113.48,,152.03,"0a9ffb...mp4 8.48s ROI(186,337,92x105) range=38.55"
+Capillary_Video_Series,G,47,150.93,6.72,125.91,,159.25,"0a9ffb...mp4 8.48s ROI(186,337,92x105) range=33.34"
+Capillary_Video_Series,R,47,181.84,6.91,164.2,,195.69,"0a9ffb...mp4 8.48s ROI(186,337,92x105) range=31.49"
+Capillary_Video_Series,H,47,20.77,7.84,7.78,,30.68,"0a9ffb...mp4 8.48s ROI(186,337,92x105) range=22.9"
+Capillary_Video_Series,S,47,54.04,16.42,37.94,,83.51,"0a9ffb...mp4 8.48s ROI(186,337,92x105) range=45.57"
+Capillary_Video_Series,V,47,181.95,6.86,164.2,,195.69,"0a9ffb...mp4 8.48s ROI(186,337,92x105) range=31.49"
+ESP32_Live_MAX30102,Heart_Rate_BPM,27,87.44,6.38,80.5,92.8,93.7,27 finger-on samples; 33 finger-off excluded (null)
+ESP32_Live_DS18B20,Sensor_Temp_C,60,28.87,0.015,28.81,,28.94,Physical probe contact temp across 60s window
+Simulated_Demo_CSV,heart_rate_demo.csv,20,82.5,10.15,66.0,85.0,100.0,Simulated demo seed=42
+Simulated_Demo_CSV,spo2_demo.csv,20,97.1,1.37,95.0,97.0,100.0,Simulated demo seed=43 (Live SpO2 Not Available)
+Simulated_Demo_CSV,temperature_demo.csv,20,36.81,0.42,36.2,36.75,37.4,Simulated demo seed=44

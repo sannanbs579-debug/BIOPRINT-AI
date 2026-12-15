@@ -1,0 +1,239 @@
+\documentclass[conference]{IEEEtran}
+\usepackage{cite}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{url}
+\begin{document}
+\title{BioPrint-AI: Non-Invasive Blood Health Screening Using Nail Bed Colorimetry, Capillary Video Dynamics, and IoT Pulse Sensing}
+\author{\IEEEauthorblockN{Mohammed Sannan BS\IEEEauthorrefmark{1}, Mohammed Ashish\IEEEauthorrefmark{1}, Muhammad Sihan\IEEEauthorrefmark{1}, and Archana\IEEEauthorrefmark{2}}
+\IEEEauthorblockA{\IEEEauthorrefmark{1}Department of Artificial Intelligence and Machine Learning (USNs: 4PA24AI037, 4PA24AI033, 4PA25AI405)\\
+\IEEEauthorrefmark{2}Project Guide, Department of Artificial Intelligence and Machine Learning\\
+P.A. College of Engineering (Affiliated to Visvesvaraya Technological University), Mangalore 574153, Karnataka, India}}
+\maketitle
+\begin{abstract}
+Low-cost non-invasive physiological screening can expand early triaging in resource-constrained clinical and educational environments, yet smartphone imaging tools and microcontroller biosensors are frequently developed in isolation and deployed without safeguards against uncalibrated outputs or data leakage. This paper presents BioPrint-AI, a modular multi-modal screening prototype combining OpenCV nail bed region-of-interest (ROI) colorimetry, temporal video capillary colour-variation analysis, and real-time ESP32 physiological telemetry from MAX30102 photoplethysmography (PPG) and DS18B20 digital temperature sensors inside a unified Flask web architecture deployed both locally and on Vercel cloud infrastructure. A non-blocking I2C/OneWire firmware strategy eliminates ESP32 Core 1 Guru Meditation watchdogs by capping I2C at 100 kHz with 50 ms timeouts, decoupling 850 ms temperature conversions, suppressing 0 BPM no-contact artifacts, and intentionally disabling uncalibrated red/infrared SpO2 buffers. Quantitative auditing across 10 extracted nail ROIs, a 47-frame (8.48 s) capillary video sequence, SHA-256 media deduplication over 18 image/video files, and a captured 60-sample ESP32 bench session (mean 87.44 ± 6.38 BPM across 27 contact samples; 28.87 ± 0.015 °C baseline) validates end-to-end reliability while uncovering two analytical insights: exact BGR-HSV collinearity between red and value channels (r = 1.0000) and OpenCV circular 0/180 hue wraparound (8.86 vs. 125.17). Strictly separating verified hardware telemetry from simulated baselines and refusing machine-learning training on unlabelled records (0/8 labelled) prevents premature diagnostic claims.
+\end{abstract}
+\begin{IEEEkeywords}
+non-invasive blood health screening, nail bed colorimetry, capillary refill video analysis, ESP32, MAX30102, DS18B20, OpenCV, machine learning safeguards, Flask web telemetry.
+\end{IEEEkeywords}
+
+\section{INTRODUCTION}
+Anaemia affects nearly one-quarter of the global population, disproportionately impacting children and women in regions with limited access to invasive haemoglobin phlebotomy and laboratory haematology analysers [1]. Recent optical screening literature demonstrates that microvascular pallor and blanching recovery in the human fingernail bed and peripheral skin correlate with systemic haemoglobin levels and tissue perfusion when imaged under controlled illumination [2]–[4]. Simultaneously, low-cost embedded microcontrollers paired with integrated optical photoplethysmography (PPG) and digital thermometers have lowered the barrier to real-time cardiovascular and thermal monitoring [9]–[11].
+
+Despite promising individual advances, student prototypes and low-cost telehealth systems frequently exhibit four engineering failure modes: (i) fragmented pipelines separating image analytics from hardware telemetry; (ii) unstable I2C/OneWire microcontroller firmware that crashes via FreeRTOS watchdogs or displays 0 BPM during finger absence; (iii) silent leakage between simulated demonstration curves and physical sensor readings; and (iv) machine-learning classifiers trained on unverified or fabricated labels, violating validation discipline [8].
+
+To address these challenges without overstating clinical validity, this work designs, implements, deploys, and quantitatively audits BioPrint-AI—an integrated prototype built with Flask, OpenCV, SQLite, PySerial, scikit-learn, and a DOIT ESP32 DEVKIT V1 node. Specifically, this paper contributes: (1) an end-to-end four-tier architecture unifying static nail image colorimetry, time-series capillary video analysis, and live USB/Web-Serial telemetry across local and Vercel serverless deployments; (2) a non-blocking, watchdog-safe ESP32 firmware protocol (\texttt{DATA,<bpm>,<temp\_c>}) paired with a single-owner Python reader thread; (3) statistical and signal-level insights derived from real project datasets, identifying BGR–HSV redundancy (\texttt{r = 1.000}), OpenCV \texttt{0/180} hue discontinuity, and firmware \texttt{(byte)} quantization plateaus; and (4) explicit safety gates ensuring honest \texttt{Model Not Trained} and \texttt{Live SpO2: Not Available} reporting.
+
+
+\section{RELATED WORK AND ENGINEERING GAPS}
+Optical nail bed pallor analysis gained prominence through Mannino et al. [2], who linked smartphone fingernail-bed pixel intensities to laboratory haemoglobin concentrations using calibrated photography without specialized optics. Expanding beyond single anatomical sites, Asare et al. [3] compared fingernails, palms, and ocular conjunctiva using classical supervised learners—including Support Vector Machines (SVM) [6] and ensemble trees—showing measurable discriminative signal while emphasizing strict dataset curation and illumination standardization.
+
+Complementing static colorimetry, dynamic capillary refill time (CRT) captures microvascular reperfusion after compression. Tsunomura et al. [4] extracted smartphone video RGB transients to estimate skin refill dynamics, while Bachour et al. [5] addressed cross-tone bias through skin-color-independent signal normalization. However, translating lab-controlled CRT workflows into open web software introduces video codec incompatibility, frame-rate jitter, and ROI drift unless validated streams and transparent visual time-series are exposed to operators.
+
+On the hardware front, combining MAX30102 optical pulse modules [9] with waterproof DS18B20 thermometers [10] on ESP32 microcontrollers [11] is common in academic IoT work, yet Arduino reference libraries often halt inside blocking \texttt{while(1)} checks or exhaust Core 1 stack memory when executing large uncalibrated \texttt{spo2\_algorithm.h} lookup arrays concurrently with 1-Wire conversions. On the software side, Kaufman et al. [8] formalize how preprocessing leakage and premature labelling inflate apparent validation metrics on small datasets. Table I compares BioPrint-AI against single-modality baselines across sensing, safety, and deployment dimensions.
+
+\begin{table}[!t]
+\centering
+\caption{COMPARISON OF BIOPRINT-AI AGAINST PRIOR SINGLE-MODALITY WORK}
+\begin{tabular}{llll}\toprule
+Approach & Modalities & Safety \& ML Gating & Cloud/UI Integration \\ \midrule
+Mannino et al. [2] & Nail bed RGB photo & Clinical dataset study & Mobile app \\
+Asare et al. [3] & Nail/palm/eye ML & Offline train/test & No live IoT \\
+Tsunomura et al. [4] & CRT video RGB & Clinical CRT curve & Offline MATLAB/PC \\
+Typical ESP32 Demo & MAX30102 + temp & Displays 0 BPM / demo SpO2 & Serial Monitor only \\
+BioPrint-AI (Ours) & Nail + Video + ESP32 & Strict 0-row ML \& SpO2 gates & Local Flask + Vercel \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{SYSTEM ARCHITECTURE AND HARDWARE DESIGN}
+\subsection{Four-Tier Hybrid Architecture}
+As illustrated in Fig. 1, BioPrint-AI decouples edge acquisition, OpenCV/serial ingestion, persistence/ML gating, and browser visualization across \texttt{backend/app.py} (647 lines), specialized domain modules, SQLite storage (\texttt{backend/bioprint.db}), and responsive HTML5 Canvas views. A local Flask host on \texttt{127.0.0.1:5001} communicates directly with the ESP32 over USB UART while exposing CORS and Private Network Access (\texttt{Access-Control-Allow-Private-Network: true}) headers on \texttt{/api/live-sensor} and \texttt{/health}. Consequently, the public HTTPS cloud frontend (\texttt{https://bioprint-ai.vercel.app}) automatically operates either via Chromium Web Serial or through a live loopback bridge to local hardware without violating browser mixed-content policies.
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{ieee_fig_architecture.png}
+\caption{1. Four-tier modular architecture of BioPrint-AI unifying static image analysis, capillary video dynamics, thread-safe ESP32 serial ingestion, guarded ML gating, and hybrid local/Vercel cloud presentation.}
+\end{figure}
+\subsection{Hardware Wiring and Guru Meditation Prevention}
+The embedded acquisition unit pairs a DOIT ESP32 DEVKIT V1 controller [11] with a MAX30102 I2C pulse-rate sensor [9] (VIN=3.3 V, GND=GND, SDA=GPIO 21, SCL=GPIO 22) and a DS18B20 1-Wire probe [10] (DATA=GPIO 4 with a 4.7 kOhm pull-up to 3.3 V). Initial bench experiments with blocking polling sketches triggered ESP32 Core 1 Guru Meditation panics and I2C lockups when fingers shifted or when I2C reads stalled.
+
+The production firmware in \texttt{hardware/bioprint\_esp32/bioprint\_esp32.ino} (181 lines) enforces five deterministic reliability safeguards summarized in Table II: (1) bounding I2C transactions to 100 kHz with \texttt{Wire.setTimeOut(50)}; (2) non-halting initialization where MAX30102 failure allows uninterrupted DS18B20 telemetry and triggers non-blocking re-probing every 5,000 ms; (3) asynchronous DS18B20 conversions via \texttt{setWaitForConversion(false)} (\texttt{850 ms} interval); (4) fixed stack serialization (\texttt{char lineBuf[48]}, \texttt{snprintf}) yielding every cycle with \texttt{delay(10)}; and (5) omitting high-memory uncalibrated SpO2 ring buffers.
+
+\begin{table}[!t]
+\centering
+\caption{ESP32 HARDWARE PINOUT AND STABILITY CONTROLS}
+\begin{tabular}{lll}\toprule
+Subsystem & Hardware / Pin & Stability Control \\ \midrule
+MAX30102 PPG & SDA=21, SCL=22, 3.3V & 100 kHz I2C, 50 ms timeout, 5 s retry \\
+DS18B20 Temp & DATA=GPIO 4, 4.7k pullup & 12-bit non-blocking, -127C sentinel check \\
+Finger Guard & IR ADC < 50,000 & Resets beatAvg=0.0; UI prints prompt \\
+UART Stream & USB Serial @ 9600 baud & 1 Hz fixed stack DATA,<bpm>,<temp\_c> \\
+SpO2 Safety & Red/IR uncalibrated & Disabled to avoid stack overflow \& noise \\
+\bottomrule
+\end{tabular}
+\end{table}
+\subsection{Single-Owner Serial Thread and Sentinel Filtering}
+In \texttt{backend/live\_sensor.py} (398 lines), a singleton \texttt{LiveSensorManager} wrapped with \texttt{threading.Lock()} ensures exclusive ownership of \texttt{/dev/cu.usbserial-0001}. Inside \texttt{backend/app.py}, launching the thread is gated by \texttt{WERKZEUG\_RUN\_MAIN == 'true'} so Flask's debug reloader never spawns competing port readers. Incoming UART frames pass through \texttt{parse\_sensor\_line()}, which rejects \texttt{0 BPM} values outside \texttt{[30.0, 220.0]} as \texttt{finger\_detected=False, heart\_rate=None}, filters DS18B20 \texttt{-127.0 °C} fault sentinels, downsamples trend points at \texttt{0.5 s} intervals into a 60-sample deque, and auto-recovers every \texttt{3.0 s} across USB hot-unplug events.
+
+
+\section{SOFTWARE PIPELINE AND METHODOLOGY}
+\subsection{Nail Image ROI Colorimetry and Quality Audit}
+Uploaded images (\texttt{JPG}, \texttt{JPEG}, \texttt{PNG}, up to 100 MB) are sanitized via \texttt{secure\_filename}, renamed using 32-character UUIDs, decoded with OpenCV [12] to purge corrupt files immediately, and presented on \texttt{/select/<filename>} for interactive ROI bounding-box selection \texttt{(x, y, w, h)} (\texttt{w, h >= 4 px}). Inside \texttt{backend/image\_processing.py} (130 lines), cropped ROIs undergo non-clinical quality grading (minimum 15x15 dimensions, mean luminance outside \texttt{[45, 235]}, and Laplacian variance sharpness \texttt{< 25}), after which mean Blue, Green, Red, Hue, Saturation, and Value \texttt{(B, G, R, H, S, V)} vectors are appended to \texttt{nail\_features.csv} and \texttt{bioprint.db} (\texttt{UNIQUE(B,G,R,H,S,V)}). Under OpenCV HSV mapping, pixel value follows:
+
+\begin{equation}
+V = max(R, G, B)
+\end{equation}
+Whenever Red dominates across vascular nail pixels (\texttt{R >= G, B}), arithmetic averaging yields \texttt{V = R}, producing collinearity between those two channels. Moreover, linear averaging of OpenCV's periodic Hue channel \texttt{H in [0, 179]} creates artificial discontinuity across red/pink hues near 0 and 180. A circular mean formulation resolves this artifact for future feature pipelines:
+
+\begin{equation}
+H\_c = (90 / pi) * atan2(S\_sin, S\_cos) mod 180
+\end{equation}
+where \texttt{S\_sin = mean(sin theta)}, \texttt{S\_cos = mean(cos theta)}, and \texttt{theta = pi*H/90} maps discrete OpenCV hue angles onto the unit circle prior to averaging.
+
+\subsection{Capillary Video Temporal Analysis}
+Video streams (\texttt{MP4}, \texttt{MOV}, \texttt{AVI}) are verified at upload by \texttt{get\_video\_info()} in \texttt{backend/capillary\_analysis.py} (188 lines) to reject 0-byte or headerless streams (e.g., missing \texttt{moov} atoms) with HTTP 400. A first-frame JPEG preview enables interactive ROI targeting, after which frames are sampled near ~5 Hz according to:
+
+\begin{equation}
+s\_k = k * max(1, floor(FPS / 5)),   t\_k = s\_k / FPS
+\end{equation}
+Each sampled frame averages \texttt{(B, G, R, H, S, V)} over the ROI, writing \texttt{capillary\_features.csv} for interactive plotting on \texttt{/capillary-graph} and logging summary means and bounding geometry to \texttt{capillary\_analyses} in SQLite.
+
+\subsection{Pulse Rate Extraction and ML Validation Gate}
+On the ESP32 node, inter-beat intervals \texttt{Delta\_t} (constrained to \texttt{250 < Delta\_t < 2500} ms) trigger instantaneous heart-rate updates over a \texttt{RATE\_SIZE = 4} circular buffer when infrared intensity \texttt{IR >= 50,000}:
+
+\begin{equation}
+BPM\_avg = (1 / N) * sum\_{i=1}^{N} (60,000 / dt\_i)
+\end{equation}
+For downstream supervised inference, \texttt{backend/ml\_model.py} (320 lines) encapsulates a radial-basis-function SVM (\texttt{StandardScaler} followed by \texttt{SVC(kernel='rbf', class\_weight='balanced')}) [6], [7] strictly inside a scikit-learn \texttt{Pipeline} fitted only after stratified holdout splitting [8]. Crucially, \texttt{load\_dataset()} and \texttt{inspect\_training\_csv()} block training if any feature is non-finite, any label cell is blank, fewer than two distinct verified classes exist, class size \texttt{< 2}, or total labelled rows \texttt{< 8}.
+
+
+\section{EXPERIMENTAL RESULTS AND QUANTITATIVE ANALYSIS}
+\subsection{Software, Route, and Cloud Verification}
+Every active Python module (\texttt{10/10} files excluding legacy backup \texttt{app\_before\_live\_sensors.py}) passed \texttt{py\_compile} under Python 3.15 in the project virtual environment, and all \texttt{10/10} primary Flask GET routes (\texttt{/}, \texttt{/live}, \texttt{/api/live-sensor}, \texttt{/heart-rate}, \texttt{/spo2}, \texttt{/temperature}, \texttt{/capillary-graph}, \texttt{/records}, \texttt{/ml-status}, \texttt{/health}) returned HTTP 200 via \texttt{app.test\_client()}. Production deployment on Vercel (\texttt{https://bioprint-ai.vercel.app}) serves all routes via ephemeral \texttt{/tmp/bioprint/} storage mirroring while delegating physical UART streams to Chromium Web Serial or the loopback bridge.
+
+\subsection{Rescued ESP32 Telemetry Session Analysis}
+Because persistence to \texttt{sensor\_records} is deliberately opt-in (preventing 1 Hz database polling bloat), \texttt{bioprint.db} showed \texttt{0} persisted sensor rows after bench testing while \texttt{LiveSensorManager.\_history} preserved \texttt{60} live hardware frames spanning \texttt{2026-12-15 13:27:42} to \texttt{13:28:43} (\texttt{61 s}). These readings were exported to \texttt{output/esp32\_live\_session\_2026-12-15.csv} and plotted in Fig. 2.
+
+Across the first \texttt{33} frames (\texttt{13:27:42–13:28:15}), no finger contacted MAX30102; \texttt{0 BPM} frames were cleanly suppressed as \texttt{null} while DS18B20 held steady at \texttt{28.87 ± 0.015 °C} (\texttt{28.81–28.94 °C}). Upon finger placement (\texttt{13:28:16–13:28:43}, \texttt{27} samples), heart rate registered a mean of \texttt{87.44 ± 6.38 BPM} (median \texttt{92.80}, range \texttt{80.5–93.7 BPM}) with DS18B20 ticking upward to \texttt{28.94 °C} at \texttt{13:28:43}. Inspection of transitions (\texttt{93.7} x7, \texttt{92.8} x7, \texttt{89.3} x1, \texttt{80.5} x12) pinpointed an optimization target: casting \texttt{rates[rateSpot++] = (byte)bpm} in firmware truncates decimal BPM before averaging, explaining crisp step plateaus.
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{ieee_fig_esp32_telemetry.png}
+\caption{2. Captured 60-sample ESP32 hardware session (\texttt{13:27:42–13:28:43}): finger-off phase (\texttt{n=33}) cleanly suppresses \texttt{0 BPM} while DS18B20 tracks ambient temperature; contact phase (\texttt{n=27}) measures \texttt{87.44 ± 6.38 BPM}.}
+\end{figure}
+\subsection{Nail Colorimetry, Media Deduplication, and Collinearity}
+SHA-256 content auditing across \texttt{dataset/nail\_images/} (\texttt{9} files, ~3.7 MB) revealed \texttt{66.7\%} upload redundancy collapsing to \texttt{3} unique source images (\texttt{2252x4000} Laplacian sharpness \texttt{38.3} x4; \texttt{960x1280} sharpness \texttt{396.9} x3; \texttt{1280x960} sharpness \texttt{77.0} x2). Across the \texttt{10} synchronized ROI records in \texttt{nail\_features} (\texttt{bioprint.db} and \texttt{nail\_features.csv}), Table III and Fig. 3(a) reveal a stark bimodal split: Cluster A (\texttt{n=5}, \texttt{R < 180}) yields mean \texttt{R=161.89}, \texttt{S=57.15}, and \texttt{H=125.17} (\texttt{107.20–170.05}), whereas Cluster B (\texttt{n=5}, \texttt{R >= 180}) yields \texttt{R=228.48}, \texttt{S=99.52}, and \texttt{H=8.86}. Pearson analysis (Fig. 4(a)) confirms exact linear redundancy between Red and Value (\texttt{r = 1.0000}) alongside strong inverse coupling between Green and Hue (\texttt{r = -0.972}) induced by the \texttt{0/180} wraparound split.
+
+\begin{table}[!t]
+\centering
+\caption{STATISTICAL SUMMARY ACROSS PROJECT DATASETS}
+\begin{tabular}{llll}\toprule
+Dataset / Metric & n & Mean ± SD & Min – Max \\ \midrule
+Nail ROI Blue (B) & 10 & 138.56 ± 2.60 & 134.16 – 143.09 \\
+Nail ROI Green (G) & 10 & 146.33 ± 19.84 & 121.84 – 171.59 \\
+Nail ROI Red (R == V) & 10 & 195.19 ± 35.16 & 158.99 – 229.50 \\
+Nail ROI Hue (H, 0-179) & 10 & 67.01 ± 63.63 & 7.93 – 170.05 \\
+Nail ROI Sat. (S) & 10 & 78.34 ± 22.99 & 49.78 – 102.86 \\
+Capillary Vid Blue (B) & 47 & 141.66 ± 8.93 & 113.48 – 152.03 \\
+Capillary Vid Red (R) & 47 & 181.84 ± 6.91 & 164.20 – 195.69 \\
+Capillary Vid Sat. (S) & 47 & 54.04 ± 16.42 & 37.94 – 83.51 \\
+ESP32 Live HR (BPM) & 27 & 87.44 ± 6.38 & 80.5 – 93.7 \\
+ESP32 DS18B20 (°C) & 60 & 28.87 ± 0.015 & 28.81 – 28.94 \\
+Demo HR / SpO2 / Temp & 20 & 82.5 / 97.1 / 36.8 & Seeded baselines \\
+\bottomrule
+\end{tabular}
+\end{table}
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{ieee_fig_cv_analysis_col.png}
+\caption{3. Computer vision analysis: (a) Nail ROI bimodal distribution (\texttt{n=10}) showing \texttt{0/180} linear OpenCV Hue discontinuity across reddish tones; (b) Capillary ROI intensity transient (\texttt{n=47}, 8.48 s) capturing compression dip at \texttt{4.77 s} and baseline recovery.}
+\end{figure}
+\subsection{Capillary Video Signal Dynamics}
+Auditing \texttt{dataset/capillary\_videos/} (\texttt{9} files, ~13.3 MB) identified \texttt{7} identical copies of a \texttt{464x832}, \texttt{59.93 FPS}, \texttt{8.48 s} clip (\texttt{0a9ffbc...mp4}), \texttt{1} unanalysed \texttt{5.90 s} clip (\texttt{2bac67d...mp4}, \texttt{33}-frame dry-run center ROI showing tighter variance: \texttt{B} range \texttt{8.86}, \texttt{S} range \texttt{7.74}), and \texttt{1} corrupt \texttt{0 B} fixture (\texttt{capillary\_test.mp4}) correctly blocked by OpenCV checks.
+
+Across the \texttt{47} sampled frames (\texttt{ROI 186,337,92x105}) plotted in Fig. 3(b), three optical regimes emerge: baseline (\texttt{0.0–1.0 s}, \texttt{n=6}, \texttt{B=150.68}, \texttt{S=43.63}), optical transient (\texttt{1.1–4.8 s}, \texttt{n=21}, where Blue drops to \texttt{113.48} at \texttt{4.772 s} while Saturation surges to \texttt{83.51} at \texttt{2.570 s}), and reperfusion stabilization (\texttt{4.95–8.44 s}, \texttt{n=20}, recovering to \texttt{B=147.17}, \texttt{S=41.08}). Fig. 4(b) reveals strong blue–green co-variation (\texttt{r = +0.9566}) and strong inverse coupling between Blue intensity and HSV Saturation (\texttt{r = -0.8961}), whereas Red remains nearly orthogonal to Green (\texttt{r = +0.0432}) and identical to Value (\texttt{r = +1.0000}).
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{ieee_fig_correlations_col.png}
+\caption{4. Inter-channel Pearson correlation matrices: (a) Nail image ROI features (\texttt{n=10}) exhibiting \texttt{corr(R, V) = 1.00} and strong \texttt{G–H} inverse coupling (\texttt{r = -0.97}); (b) Capillary time-series (\texttt{n=47}) showing \texttt{corr(B, S) = -0.90} and \texttt{corr(B, G) = +0.96}.}
+\end{figure}
+\subsection{Live Dashboard Interface Verification}
+Browser automation confirmed responsive teal/navy card rendering across desktop and Vercel deployments. As shown in Fig. 5, \texttt{/live} plots live ESP32 MAX30102 heart rate and DS18B20 temperature waveforms independently via HTML5 Canvas (\texttt{Chart.js}-free lightweight script) while flagging \texttt{Live SpO2: Not Available} and exposing single-click persistence to Patient Records.
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{ieee_fig_live_ui_clean.png}
+\caption{5. Live ESP32 Sensor Dashboard (\texttt{/live}) capturing real-time MAX30102 heart rate and DS18B20 sensor temperature charts during contact testing, alongside single-click persistence to Patient Records.}
+\end{figure}
+\subsection{End-to-End Integration \& Cloud Bridge Audit}
+Across the full stack, automated and manual integration checks confirm resilient degradation under fault conditions. On the live hardware endpoint, synthetic \texttt{6/6} parser tests verified rejection of \texttt{-127.0 °C} DS18B20 disconnects and non-numeric UART noise alongside exact \texttt{DATA,94.2,28.62} and \texttt{DATA,90.4,31.37} decoding. Direct USB streaming previously captured \texttt{13,391} serial lines over 6 s prior to 1 Hz firmware pacing, while subsequent \texttt{/dev/cu.usbserial-0001} unplugging kept Flask operational with \texttt{connected: false} and preserved RAM history.
+
+At the repository level, \texttt{66.7\%} of nail image files and \texttt{77.8\%} of capillary video files reflect repeated test uploads across UUID filenames, suggesting immediate gains from content-hash deduplication before storage. Table IV summarizes the verified modules, persistence inventory, and cloud readiness checks.
+
+\begin{table}[!t]
+\centering
+\caption{SYSTEM VERIFICATION AND PERSISTENCE INVENTORY}
+\begin{tabular}{lll}\toprule
+Verification Check & Observed Result & Artifact / Route \\ \midrule
+Python Syntax Check & 10/10 modules pass & py\_compile (Py 3.15) \\
+Flask Route Smoke & 10/10 GET HTTP 200 & /, /live, /records, /ml-status \\
+Parser \& Thread Tests & 6/6 unit suites pass & live\_sensor.py (1 thread) \\
+Nail Feature Store & 10 synchronized rows & bioprint.db + nail\_features.csv \\
+Capillary DB / CSV & 1 DB run, 47-row CSV & capillary\_analyses + CSV \\
+Rescued ESP32 Log & 60 hardware frames & output/esp32\_live\_session*.csv \\
+Vercel Deployment & HTTP 200 live UI & bioprint-ai.vercel.app \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{SAFETY SAFEGUARDS AND LIMITATIONS}
+Engineering transparency governs every layer of BioPrint-AI. Table V documents the verified safeguard outcomes and operational constraints uncovered during audit. First, ML training remains strictly locked (\texttt{Model Not Trained}, \texttt{0/8} labelled rows in \texttt{nail\_training.csv}, plus a minor 2-row sync lag vs. \texttt{nail\_features.csv}). Second, simulated baselines (\texttt{heart\_rate\_demo.csv} \texttt{82.50 ± 10.15 BPM}, \texttt{spo2\_demo.csv} \texttt{97.10 ± 1.37\%}, \texttt{temperature\_demo.csv} \texttt{36.81 ± 0.42 °C}, generated via fixed seeds \texttt{42–44}) never bleed into \texttt{/live} or SQLite history. Third, \texttt{image\_processing.py} and \texttt{capillary\_analysis.py} presently write fixed filenames (\texttt{nail\_cropped.jpg} and \texttt{capillary\_features.csv}), overwriting previous previews/curves unless given per-job IDs; on Vercel, SQLite persistence uses ephemeral \texttt{/tmp/bioprint/} storage. Fourth, DS18B20 measures surface contact probe temperature (\texttt{°C}), not core arterial or tympanic body temperature.
+
+\begin{table}[!t]
+\centering
+\caption{SAFETY GATES AND AUDITED ENGINEERING FINDINGS}
+\begin{tabular}{lll}\toprule
+Control / Audit Item & Observed State & Status \\ \midrule
+0 BPM Suppression & Null JSON + UI finger prompt & Verified \\
+Live SpO2 Policy & Uncalibrated SpO2 disabled & Not Available \\
+DS18B20 Labelling & Marked probe temp (°C) & Verified \\
+ML Label Gate & 0/8 labelled; refuses training & Locked Safe \\
+Demo Isolation & Seeds 42-44 isolated on demo routes & Verified \\
+Media Redundancy & 66.7\% image, 78\% video dupes & Audited \\
+CSV / Preview Write & Single shared output filename & Enhancement \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{CONCLUSION AND FUTURE WORK}
+This paper presented the design, hardware integration, cloud/local web architecture, and quantitative empirical audit of BioPrint-AI. Across 10 nail ROIs, a 47-frame capillary transient sequence, SHA-256 media deduplication, and a 60-sample ESP32 physical sensor run (\texttt{87.44 ± 6.38 BPM}; \texttt{28.87 ± 0.015 °C}), the platform demonstrates stable multi-modal acquisition without microcontroller watchdog crashes, zero clinical overclaiming, and clear separation of live hardware telemetry from simulated datasets.
+
+Priority engineering extensions identified directly from this audit include: (1) migrating firmware \texttt{rates[]} from \texttt{byte} to \texttt{float} to eliminate step quantization; (2) computing circular Hue means (\texttt{H\_circ}) and CIE \texttt{L*a*b*} (\texttt{a*}) coordinates alongside illumination calibration cards to remove \texttt{R==V} redundancy and \texttt{0/180} hue wraparound; (3) emitting unique per-analysis preview images and time-series CSV filenames backed by managed PostgreSQL storage in cloud deployments; (4) narrowing bridge CORS origins to \texttt{https://bioprint-ai.vercel.app}; and (5) acquiring clinically verified, ethics-approved paired haemoglobin labels before enabling supervised SVM evaluation.
+
+
+\section*{Acknowledgment}
+The authors thank Dr. Mohammed Zakir B., Head of the Department of Artificial Intelligence and Machine Learning, and Dr. Ramis M K, Principal, P.A. College of Engineering (Mangalore), for institutional laboratory facilities and guidance.
+
+
+\begin{thebibliography}{16}
+\bibitem{b1} World Health Organization, "Anaemia," WHO Fact Sheet, Geneva, Switzerland, 2023–2025.
+\bibitem{b2} R. G. Mannino, D. R. Myers, E. A. Tyburski, et al., "Smartphone app for non-invasive detection of anemia using only patient-sourced photos," Nature Communications, vol. 9, art. 4924, 2018.
+\bibitem{b3} J. W. Asare, P. Appiahene, E. T. Donkoh, G. Dimauro, and R. Maglietta, "Iron deficiency anemia detection using machine learning models: A comparative study of fingernails, palm and conjunctiva of the eye images," Engineering Reports, vol. 5, e12667, 2023.
+\bibitem{b4} M. Tsunomura, T. Nagasawa, R. Takahashi, R. P. de Souza, K. Ogawa, N. Tsumura, and G. C. Cardoso, "Smartphone measurement of Skin Capillary Refill Time," in Proc. OSA Imaging and Applied Optics Congress, 2021.
+\bibitem{b5} R. P. de Souza Bachour, E. L. Dias, and G. C. Cardoso, "Skin-color-independent robust assessment of capillary refill time," Journal of Biophotonics, 2023.
+\bibitem{b6} C. Cortes and V. Vapnik, "Support-vector networks," Machine Learning, vol. 20, no. 3, pp. 273–297, 1995.
+\bibitem{b7} F. Pedregosa et al., "Scikit-learn: Machine Learning in Python," Journal of Machine Learning Research, vol. 12, pp. 2825–2830, 2011.
+\bibitem{b8} S. Kaufman, S. Rosset, C. Perlich, and O. Stitelman, "Leakage in data mining: Formulation, detection, and avoidance," ACM Trans. Knowledge Discovery from Data, vol. 6, no. 4, art. 15, 2012.
+\bibitem{b9} Analog Devices / Maxim Integrated, "MAX30102: High-Sensitivity Pulse Oximeter and Heart-Rate Sensor for Wearable Health," Datasheet.
+\bibitem{b10} Analog Devices / Maxim Integrated, "DS18B20: Programmable Resolution 1-Wire Digital Thermometer," Datasheet.
+\bibitem{b11} Espressif Systems, "ESP32 Series Datasheet," Espressif Systems Technical Documentation.
+\bibitem{b12} G. Bradski, "The OpenCV Library," Dr. Dobb's Journal of Software Tools, 2000.
+\bibitem{b13} Pallets Projects, "Flask Web Development Documentation." [Online]. Available: https://flask.palletsprojects.com/
+\bibitem{b14} SQLite Consortium, "SQLite Documentation." [Online]. Available: https://www.sqlite.org/docs.html
+\bibitem{b15} C. Liechti, "pySerial Documentation." [Online]. Available: https://pyserial.readthedocs.io/
+\bibitem{b16} Vercel Inc., "Python \& Flask on Vercel Documentation." [Online]. Available: https://vercel.com/docs/frameworks/backend/flask
+\end{thebibliography}
+\end{document}

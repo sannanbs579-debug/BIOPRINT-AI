@@ -159,14 +159,53 @@ def live_monitoring():
     )
 
 
-@app.route("/api/live-sensor")
+@app.after_request
+def add_sensor_cors_headers(response):
+    """Allow Vercel-hosted /live page to read local loopback sensor bridge."""
+    if request.path.startswith("/api/live-sensor") or request.path == "/health":
+        response.headers["Access-Control-Allow-Origin"] = "*"
+        response.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
+        response.headers["Access-Control-Allow-Headers"] = "Content-Type"
+        response.headers["Access-Control-Allow-Private-Network"] = "true"
+    return response
+
+
+@app.route("/api/live-sensor", methods=["GET", "OPTIONS"])
 def api_live_sensor():
+    if request.method == "OPTIONS":
+        return ("", 204)
     manager = get_sensor_manager()
     return jsonify(manager.get_snapshot(include_history=True))
 
 
-@app.route("/api/live-sensor/save", methods=["POST"])
+@app.route("/api/live-sensor/save", methods=["POST", "OPTIONS"])
 def api_save_live_sensor():
+    if request.method == "OPTIONS":
+        return ("", 204)
+
+    payload = request.get_json(silent=True)
+    if isinstance(payload, dict) and payload.get("source") == "WEB_SERIAL":
+        hr = payload.get("heart_rate")
+        temp = payload.get("temperature")
+        finger = bool(payload.get("finger_detected"))
+        if hr is None and temp is None:
+            return jsonify({"error": "No valid Web Serial readings to save."}), 400
+        try:
+            record_id = save_sensor_record(
+                heart_rate=hr,
+                finger_detected=finger,
+                temperature_c=temp,
+                spo2=payload.get("spo2"),
+                source="WEB_SERIAL",
+            )
+            return jsonify({
+                "saved": True,
+                "id": record_id,
+                "message": f"Saved Web Serial snapshot #{record_id} to Patient Records.",
+            })
+        except (ValueError, TypeError) as exc:
+            return jsonify({"error": str(exc)}), 400
+
     manager = get_sensor_manager()
     snapshot = manager.get_snapshot(include_history=False)
 

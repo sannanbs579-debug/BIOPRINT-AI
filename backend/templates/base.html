@@ -44,9 +44,9 @@
             <div class="topbar-badges">
                 {% block topbar_badges %}
                 <span class="pill pill-success"><span class="dot"></span> Server Active</span>
-                <a href="/live" class="pill {{ 'pill-success' if sensor_summary.connected else 'pill-warn' }}">
+                <a href="/live" id="globalEspBadge" class="pill {{ 'pill-success' if sensor_summary.connected else 'pill-warn' }}">
                     <span class="dot"></span>
-                    {{ 'ESP32 Connected' if sensor_summary.connected else 'ESP32 Disconnected' }}
+                    <span id="globalEspBadgeText">{{ 'ESP32 Connected' if sensor_summary.connected else 'ESP32 Disconnected' }}</span>
                 </a>
                 {% endblock %}
             </div>
@@ -70,6 +70,19 @@
     }
     if (closeBtn && sidebar) {
         closeBtn.addEventListener("click", () => sidebar.classList.remove("open"));
+    }
+    const badge = document.getElementById("globalEspBadge");
+    const badgeText = document.getElementById("globalEspBadgeText");
+    if (badge && badgeText && !["127.0.0.1", "localhost"].includes(window.location.hostname)) {
+        fetch("http://127.0.0.1:5001/api/live-sensor", { cache: "no-store" })
+            .then(r => r.ok ? r.json() : null)
+            .then(d => {
+                if (d && d.connected) {
+                    badge.className = "pill pill-success";
+                    badgeText.textContent = "ESP32 Connected (Bridge)";
+                }
+            })
+            .catch(() => {});
     }
 })();
 </script>

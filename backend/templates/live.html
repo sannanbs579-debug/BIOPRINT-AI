@@ -3,7 +3,7 @@
 {% block page_heading %}Live ESP32 Sensor Monitoring{% endblock %}
 
 {% block topbar_badges %}
-<span class="pill pill-info">Port: {{ initial.port }} @ {{ initial.baud_rate }} baud</span>
+<span class="pill pill-info" id="modeBadge">Port: {{ initial.port }} @ {{ initial.baud_rate }} baud</span>
 <span id="topConnectionPill" class="pill {{ 'pill-success' if initial.connected else 'pill-danger' }}">
     <span class="dot"></span>
     <span id="topConnectionText">{{ 'ESP32 Connected' if initial.connected else 'ESP32 Disconnected' }}</span>
@@ -13,9 +13,27 @@
 {% block content %}
 <div class="notice notice-info">
     <strong>Hardware Telemetry Mode (MAX30102 + DS18B20):</strong>
-    Readings on this page come exclusively from the live ESP32 USB serial stream (never demo CSV data).
+    Readings on this page come exclusively from live ESP32 USB serial hardware (never demo CSV data).
     DS18B20 temperature represents physical probe contact temperature, not clinically validated core body temperature.
 </div>
+
+<section class="panel" id="cloudConnectPanel" style="margin-bottom: 20px; display: none;">
+    <div class="panel-head">
+        <h2>Connect Your Local ESP32 to This Cloud Page</h2>
+        <span class="pill pill-info" id="bridgeStatusPill">Cloud Session</span>
+    </div>
+    <p style="color: var(--muted); font-size: 13.5px; margin-top: 0;">
+        A cloud website cannot read your computer's USB port automatically. Choose either option below to stream live data from your ESP32:
+    </p>
+    <div style="display: flex; gap: 10px; flex-wrap: wrap; align-items: center;">
+        <button type="button" id="webSerialBtn" onclick="connectWebSerial()">🔌 Connect USB ESP32 (Chrome / Edge Web Serial)</button>
+        <button type="button" id="webSerialDisconnectBtn" class="btn-secondary" style="display: none;" onclick="disconnectWebSerial()">Disconnect USB</button>
+        <a href="http://127.0.0.1:5001/live" class="btn btn-secondary">Open Local Dashboard (http://127.0.0.1:5001/live)</a>
+    </div>
+    <p id="webSerialHint" style="color: var(--muted); font-size: 12.5px; margin: 10px 0 0;">
+        Tip: If <code>python3 backend/app.py</code> is already running locally, stop it before using Web Serial (only one app can open the USB port at once), or open <code>http://127.0.0.1:5001/live</code> directly.
+    </p>
+</section>
 
 <section class="grid">
     <!-- Connection Card -->
@@ -130,8 +148,8 @@
             <span id="sensorErrorText">{{ initial.error or initial.warning or 'None' }}</span>
         </div>
         <div class="kv-item">
-            <strong>Reconnection Behavior</strong>
-            <span>Automatic background reconnect every 3 seconds when USB serial device is attached.</span>
+            <strong>Connection Source</strong>
+            <span id="connectionSourceText">Local USB Serial (/dev/cu.usbserial-0001)</span>
         </div>
     </div>
     <p id="saveFeedback" style="margin-top: 12px; font-size: 13.5px; font-weight: 600;"></p>
@@ -142,6 +160,16 @@
 <script>
 const hrCanvas = document.getElementById("liveHrChart");
 const tempCanvas = document.getElementById("liveTempChart");
+const isLocalHost = ["127.0.0.1", "localhost"].includes(window.location.hostname);
+
+if (!isLocalHost) {
+    document.getElementById("cloudConnectPanel").style.display = "block";
+    if (!("serial" in navigator)) {
+        const btn = document.getElementById("webSerialBtn");
+        btn.disabled = true;
+        btn.textContent = "Web Serial requires Chrome or Edge";
+    }
+}
 
 function drawSeriesChart(canvas, points, valueKey, color, fillRgba, unitLabel, decimals) {
     const ctx = canvas.getContext("2d");
@@ -228,8 +256,20 @@ function drawSeriesChart(canvas, points, valueKey, color, fillRgba, unitLabel, d
 }
 
 let latestSnapshot = {{ initial | tojson }};
+let webSerialActive = false;
+let webSerialPort = null;
+let webSerialReader = null;
+let webSerialHistory = [];
+let webSerialLastHistMs = 0;
+let webSerialPrevFinger = false;
 
-function renderLiveState(data) {
+function formatNow() {
+    const d = new Date();
+    const pad = n => String(n).padStart(2, "0");
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+}
+
+function renderLiveState(data, sourceLabel) {
     latestSnapshot = data;
     const connected = Boolean(data.connected);
 
@@ -286,6 +326,9 @@ function renderLiveState(data) {
 
     document.getElementById("lastUpdated").textContent = data.updated || "Waiting for ESP32 data...";
     document.getElementById("sensorErrorText").textContent = data.error || data.warning || "None";
+    if (sourceLabel) {
+        document.getElementById("connectionSourceText").textContent = sourceLabel;
+    }
 
     const history = Array.isArray(data.history) ? data.history : [];
     const hrCount = history.filter(p => typeof p.heart_rate === "number").length;
@@ -300,12 +343,138 @@ function renderLiveState(data) {
     drawSeriesChart(tempCanvas, history, "temperature", "#087f8c", "rgba(8,127,140,0.18)", "DS18B20 °C", 2);
 }
 
+function handleWebSerialLine(rawLine) {
+    const line = rawLine.trim();
+    if (!line.toUpperCase().startsWith("DATA,")) return;
+    const parts = line.split(",").map(s => s.trim());
+    if (parts.length < 3) return;
+
+    const bpmRaw = Number(parts[1]);
+    const tempRaw = Number(parts[2]);
+    if (!Number.isFinite(bpmRaw) && !Number.isFinite(tempRaw)) return;
+
+    const fingerDetected = Number.isFinite(bpmRaw) && bpmRaw >= 30 && bpmRaw <= 220;
+    const heartRate = fingerDetected ? Math.round(bpmRaw * 10) / 10 : null;
+
+    let tempVal = null;
+    let warning = null;
+    if (Number.isFinite(tempRaw)) {
+        if (Math.abs(tempRaw + 127) < 0.1) {
+            warning = "DS18B20 temperature sensor disconnected (-127 C).";
+        } else if (tempRaw >= -55 && tempRaw <= 125) {
+            tempVal = Math.round(tempRaw * 100) / 100;
+        }
+    }
+
+    const nowMs = Date.now();
+    const ts = formatNow();
+    if (webSerialLastHistMs === 0 || (nowMs - webSerialLastHistMs) >= 500 || fingerDetected !== webSerialPrevFinger) {
+        webSerialLastHistMs = nowMs;
+        webSerialHistory.push({
+            timestamp: ts,
+            label: ts.split(" ")[1],
+            finger_detected: fingerDetected,
+            heart_rate: heartRate,
+            temperature: tempVal,
+            spo2: null,
+        });
+        if (webSerialHistory.length > 60) webSerialHistory.shift();
+    }
+    webSerialPrevFinger = fingerDetected;
+
+    renderLiveState({
+        connected: true,
+        finger_detected: fingerDetected,
+        heart_rate: heartRate,
+        temperature: tempVal,
+        spo2: null,
+        spo2_available: false,
+        updated: ts,
+        error: null,
+        warning: warning,
+        finger_message: fingerDetected ? "Finger detected on MAX30102 sensor." : "Place your finger properly on the MAX30102 sensor.",
+        history: webSerialHistory,
+    }, "Browser Web Serial (Direct USB @ 9600 baud)");
+}
+
+async function connectWebSerial() {
+    if (!("serial" in navigator)) return;
+    const hint = document.getElementById("webSerialHint");
+    try {
+        webSerialPort = await navigator.serial.requestPort();
+        await webSerialPort.open({ baudRate: 9600 });
+        webSerialActive = true;
+        webSerialHistory = [];
+        webSerialLastHistMs = 0;
+
+        document.getElementById("webSerialBtn").style.display = "none";
+        document.getElementById("webSerialDisconnectBtn").style.display = "inline-block";
+        document.getElementById("bridgeStatusPill").textContent = "Web Serial Active";
+        document.getElementById("bridgeStatusPill").className = "pill pill-success";
+        hint.textContent = "Connected directly via Web Serial at 9600 baud.";
+
+        const decoder = new TextDecoderStream();
+        webSerialPort.readable.pipeTo(decoder.writable).catch(() => {});
+        webSerialReader = decoder.readable.getReader();
+
+        let buffer = "";
+        while (webSerialActive) {
+            const { value, done } = await webSerialReader.read();
+            if (done) break;
+            if (value) {
+                buffer += value;
+                const lines = buffer.split(/\r?\n/);
+                buffer = lines.pop();
+                lines.forEach(handleWebSerialLine);
+            }
+        }
+    } catch (err) {
+        hint.textContent = "Web Serial error: " + err.message + " (If python3 backend/app.py is running locally, stop it first or use http://127.0.0.1:5001/live.)";
+        await disconnectWebSerial();
+    }
+}
+
+async function disconnectWebSerial() {
+    webSerialActive = false;
+    try { if (webSerialReader) await webSerialReader.cancel(); } catch (_) {}
+    try { if (webSerialPort) await webSerialPort.close(); } catch (_) {}
+    webSerialReader = null;
+    webSerialPort = null;
+    document.getElementById("webSerialBtn").style.display = "inline-block";
+    document.getElementById("webSerialDisconnectBtn").style.display = "none";
+    document.getElementById("bridgeStatusPill").textContent = "Cloud Session";
+    document.getElementById("bridgeStatusPill").className = "pill pill-info";
+}
+
 async function pollLiveSensor() {
+    if (webSerialActive) return;
+
+    if (!isLocalHost) {
+        // Try local bridge first if user has python3 backend/app.py running on localhost:5001
+        try {
+            const localRes = await fetch("http://127.0.0.1:5001/api/live-sensor", { cache: "no-store" });
+            if (localRes.ok) {
+                const localData = await localRes.json();
+                document.getElementById("bridgeStatusPill").textContent = "Local Bridge Active";
+                document.getElementById("bridgeStatusPill").className = "pill pill-success";
+                renderLiveState(localData, "Local Flask Bridge (http://127.0.0.1:5001)");
+                return;
+            }
+        } catch (_) {
+            // Fall through to Vercel cloud endpoint
+        }
+    }
+
     try {
         const res = await fetch("/api/live-sensor", { cache: "no-store" });
         if (!res.ok) return;
         const data = await res.json();
-        renderLiveState(data);
+        renderLiveState(
+            data,
+            isLocalHost
+                ? "Local USB Serial (" + (data.port || "/dev/cu.usbserial-0001") + ")"
+                : "Vercel Cloud Server (No local USB access — use Web Serial or Local Bridge)"
+        );
     } catch (err) {
         document.getElementById("sensorErrorText").textContent = "Unable to reach /api/live-sensor";
     }
@@ -315,7 +484,21 @@ async function saveSnapshot() {
     const feedback = document.getElementById("saveFeedback");
     feedback.textContent = "Saving reading...";
     try {
-        const res = await fetch("/api/live-sensor/save", { method: "POST" });
+        const options = webSerialActive
+            ? {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    source: "WEB_SERIAL",
+                    heart_rate: latestSnapshot.heart_rate,
+                    finger_detected: latestSnapshot.finger_detected,
+                    temperature: latestSnapshot.temperature,
+                    spo2: latestSnapshot.spo2,
+                }),
+            }
+            : { method: "POST" };
+
+        const res = await fetch("/api/live-sensor/save", options);
         const payload = await res.json();
         if (res.ok) {
             feedback.style.color = "#166534";
@@ -331,6 +514,7 @@ async function saveSnapshot() {
 }
 
 renderLiveState(latestSnapshot);
+pollLiveSensor();
 setInterval(pollLiveSensor, 1500);
 window.addEventListener("resize", () => renderLiveState(latestSnapshot));
 </script>

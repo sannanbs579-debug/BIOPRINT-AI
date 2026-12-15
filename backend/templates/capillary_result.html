@@ -1,0 +1,72 @@
+{% extends "base.html" %}
+{% block title %}BioPrint-AI | Capillary Analysis Results{% endblock %}
+{% block page_heading %}Capillary Video Analysis Results{% endblock %}
+
+{% block content %}
+<div class="notice notice-warn">
+    <strong>Important Disclaimer:</strong>
+    These values represent pixel colour measurements (BGR &amp; HSV) extracted over time from the selected video region.
+    They are not a clinically validated capillary refill time or medical diagnosis.
+</div>
+
+<section class="grid">
+    <article class="panel">
+        <div class="stat-label">Video Frame Rate</div>
+        <div class="stat-value">{{ result.video_info.fps }} <span class="stat-unit">FPS</span></div>
+    </article>
+    <article class="panel">
+        <div class="stat-label">Video Duration</div>
+        <div class="stat-value">{{ result.video_info.duration_seconds }} <span class="stat-unit">s</span></div>
+    </article>
+    <article class="panel">
+        <div class="stat-label">Frames Sampled</div>
+        <div class="stat-value">{{ result.frames_analysed }}</div>
+    </article>
+    <article class="panel">
+        <div class="stat-label">Resolution</div>
+        <div class="stat-value" style="font-size: 22px;">{{ result.video_info.width }} × {{ result.video_info.height }}</div>
+    </article>
+</section>
+
+{% if result.summary %}
+<section class="panel" style="margin-bottom: 22px;">
+    <h2>Extracted Colour Channel Summary</h2>
+    <div class="table-wrap">
+        <table>
+            <thead>
+                <tr>
+                    <th>Channel</th>
+                    <th>Mean</th>
+                    <th>Minimum</th>
+                    <th>Maximum</th>
+                    <th>Variation Range</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for ch, label in [("B", "Blue"), ("G", "Green"), ("R", "Red"), ("H", "Hue"), ("S", "Saturation"), ("V", "Brightness (V)")] %}
+                <tr>
+                    <td><strong>{{ label }} ({{ ch }})</strong></td>
+                    <td>{{ result.summary[ch].mean }}</td>
+                    <td>{{ result.summary[ch].min }}</td>
+                    <td>{{ result.summary[ch].max }}</td>
+                    <td>{{ result.summary[ch].range }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</section>
+{% endif %}
+
+<section class="panel">
+    <h2>Next Steps</h2>
+    <p style="color: var(--muted); font-size: 14px;">
+        Time-series colour data has been saved to <code>dataset/processed_images/capillary_features.csv</code> and logged to the database.
+    </p>
+    <div style="display: flex; gap: 12px; flex-wrap: wrap; margin-top: 14px;">
+        <a href="/capillary-graph" class="btn">📈 View Colour Changes Graph →</a>
+        <a href="/records" class="btn btn-secondary">🗄️ View Analysis History</a>
+        <a href="/" class="btn btn-secondary">← Back to Dashboard</a>
+    </div>
+</section>
+{% endblock %}

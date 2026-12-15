@@ -1,0 +1,82 @@
+{% extends "base.html" %}
+{% block title %}BioPrint-AI | Nail Analysis Results{% endblock %}
+{% block page_heading %}Nail Image Analysis Results{% endblock %}
+
+{% block content %}
+<div class="notice notice-warn">
+    <strong>Non-Diagnostic Output:</strong>
+    These BGR and HSV measurements describe average pixel colour values in the selected nail region.
+    Image colour alone does not diagnose anaemia or any medical condition.
+</div>
+
+<section class="grid">
+    {% for key, label in [("B", "Blue (BGR)"), ("G", "Green (BGR)"), ("R", "Red (BGR)"), ("H", "Hue (HSV)"), ("S", "Saturation (HSV)"), ("V", "Value / Brightness")] %}
+    <article class="panel">
+        <div class="stat-label">{{ label }}</div>
+        <div class="stat-value">{{ features[key] }}</div>
+    </article>
+    {% endfor %}
+</section>
+
+<div class="grid-2">
+    <section class="panel">
+        <h2>Extracted Feature Table</h2>
+        <div class="table-wrap">
+            <table>
+                <thead>
+                    <tr><th>Feature</th><th>Average Value</th></tr>
+                </thead>
+                <tbody>
+                    {% for key in ["B", "G", "R", "H", "S", "V"] %}
+                    <tr>
+                        <td><strong>{{ key }}</strong></td>
+                        <td>{{ features[key] }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+
+        {% if features.quality %}
+        <div style="margin-top: 18px;">
+            <h3>Image Quality Notes</h3>
+            <div class="kv-list">
+                <div class="kv-item">
+                    <span>ROI Resolution</span>
+                    <strong>{{ features.quality.roi_width }} × {{ features.quality.roi_height }} px</strong>
+                </div>
+                <div class="kv-item">
+                    <span>Mean Luminance</span>
+                    <strong>{{ features.quality.mean_luminance }}</strong>
+                </div>
+                <div class="kv-item">
+                    <span>Sharpness (Laplacian var)</span>
+                    <strong>{{ features.quality.sharpness_score }}</strong>
+                </div>
+            </div>
+            {% if features.quality.warnings %}
+            <div class="notice notice-warn" style="margin-top: 12px; margin-bottom: 0;">
+                {% for w in features.quality.warnings %}
+                <div>• {{ w }}</div>
+                {% endfor %}
+            </div>
+            {% endif %}
+        </div>
+        {% endif %}
+    </section>
+
+    <section class="panel" style="text-align: center;">
+        <h2>Cropped Nail Region</h2>
+        <img src="{{ url_for('processed_file', filename='nail_cropped.jpg') }}?t={{ cache_buster }}"
+             alt="Cropped Nail ROI"
+             class="cropped-preview">
+        <p style="color: var(--muted); font-size: 13px; margin-top: 12px;">
+            Saved to <code>dataset/processed_images/nail_features.csv</code> and SQLite database.
+        </p>
+        <div style="display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; margin-top: 14px;">
+            <a href="/records" class="btn">View Patient Records</a>
+            <a href="/" class="btn btn-secondary">← Back to Dashboard</a>
+        </div>
+    </section>
+</div>
+{% endblock %}

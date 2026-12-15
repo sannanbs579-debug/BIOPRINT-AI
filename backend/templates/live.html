@@ -1,0 +1,337 @@
+{% extends "base.html" %}
+{% block title %}BioPrint-AI | Live ESP32 Sensor Monitoring{% endblock %}
+{% block page_heading %}Live ESP32 Sensor Monitoring{% endblock %}
+
+{% block topbar_badges %}
+<span class="pill pill-info">Port: {{ initial.port }} @ {{ initial.baud_rate }} baud</span>
+<span id="topConnectionPill" class="pill {{ 'pill-success' if initial.connected else 'pill-danger' }}">
+    <span class="dot"></span>
+    <span id="topConnectionText">{{ 'ESP32 Connected' if initial.connected else 'ESP32 Disconnected' }}</span>
+</span>
+{% endblock %}
+
+{% block content %}
+<div class="notice notice-info">
+    <strong>Hardware Telemetry Mode (MAX30102 + DS18B20):</strong>
+    Readings on this page come exclusively from the live ESP32 USB serial stream (never demo CSV data).
+    DS18B20 temperature represents physical probe contact temperature, not clinically validated core body temperature.
+</div>
+
+<section class="grid">
+    <!-- Connection Card -->
+    <article class="panel">
+        <div class="stat-label">ESP32 Serial Connection</div>
+        <div id="connStatusValue" class="stat-value" style="font-size: 24px;">
+            {{ 'ESP32 Connected' if initial.connected else 'ESP32 Disconnected' }}
+        </div>
+        <div id="connDetail" class="stat-sub">
+            Port: <code>{{ initial.port }}</code> · Baud: {{ initial.baud_rate }}
+        </div>
+    </article>
+
+    <!-- Heart Rate Card -->
+    <article class="panel">
+        <div class="stat-label">MAX30102 Heart Rate</div>
+        <div id="hrValue" class="stat-value">
+            {% if initial.connected and initial.finger_detected and initial.heart_rate is not none %}
+                {{ "%.1f"|format(initial.heart_rate) }} <span class="stat-unit">BPM</span>
+            {% else %}
+                -- <span class="stat-unit">BPM</span>
+            {% endif %}
+        </div>
+        <div id="fingerBadge" class="stat-sub" style="font-weight: 600;">
+            {{ initial.finger_message }}
+        </div>
+    </article>
+
+    <!-- DS18B20 Temperature Card -->
+    <article class="panel">
+        <div class="stat-label">DS18B20 Sensor Temperature</div>
+        <div id="tempValue" class="stat-value">
+            {% if initial.connected and initial.temperature is not none %}
+                {{ "%.2f"|format(initial.temperature) }} <span class="stat-unit">°C</span>
+            {% else %}
+                -- <span class="stat-unit">°C</span>
+            {% endif %}
+        </div>
+        <div class="stat-sub">
+            Physical DS18B20 probe temperature (not clinical core temperature)
+        </div>
+    </article>
+
+    <!-- SpO2 Card -->
+    <article class="panel">
+        <div class="stat-label">SpO2 (Pulse Oximetry)</div>
+        <div id="spo2Value" class="stat-value" style="font-size: 22px;">
+            {% if initial.connected and initial.spo2_available and initial.spo2 is not none %}
+                {{ "%.1f"|format(initial.spo2) }} <span class="stat-unit">%</span>
+            {% else %}
+                Live SpO2: Not Available
+            {% endif %}
+        </div>
+        <div id="spo2Detail" class="stat-sub">
+            {% if initial.connected and initial.spo2_available %}
+                Experimental Red/IR reading (non-diagnostic).
+            {% else %}
+                No validated live SpO2 stream from current ESP32 protocol. <a href="/spo2">View Demo SpO2</a>
+            {% endif %}
+        </div>
+    </article>
+</section>
+
+<!-- Live Trends -->
+<section class="grid-2">
+    <article class="panel">
+        <div class="panel-head">
+            <h2>Live Heart Rate Trend (BPM)</h2>
+            <span class="pill pill-info" id="hrSamplesCount">0 samples</span>
+        </div>
+        <canvas id="liveHrChart" class="chart-canvas" aria-label="Live heart rate chart"></canvas>
+    </article>
+
+    <article class="panel">
+        <div class="panel-head">
+            <h2>Live DS18B20 Sensor Temperature (°C)</h2>
+            <span class="pill pill-info" id="tempSamplesCount">0 samples</span>
+        </div>
+        <canvas id="liveTempChart" class="chart-canvas" aria-label="Live temperature chart"></canvas>
+    </article>
+</section>
+
+<!-- Status & Actions -->
+<section class="panel">
+    <div class="panel-head">
+        <h2>Stream Status &amp; Diagnostics</h2>
+        <div style="display:flex; gap:10px; flex-wrap:wrap;">
+            <button type="button" id="saveSnapshotBtn" onclick="saveSnapshot()">💾 Save Current Reading to Records</button>
+            <a href="/records" class="btn btn-secondary">View Saved Records</a>
+        </div>
+    </div>
+
+    <div class="kv-list">
+        <div class="kv-item">
+            <strong>Last Updated</strong>
+            <span id="lastUpdated">{{ initial.updated or 'Waiting for ESP32 data...' }}</span>
+        </div>
+        <div class="kv-item">
+            <strong>Finger Detection Status</strong>
+            <span id="fingerStatusText">
+                {% if not initial.connected %}
+                    Unavailable (ESP32 disconnected)
+                {% elif initial.finger_detected %}
+                    Finger detected
+                {% else %}
+                    Finger not detected — Place your finger properly on the MAX30102 sensor.
+                {% endif %}
+            </span>
+        </div>
+        <div class="kv-item">
+            <strong>Communication / Sensor Errors</strong>
+            <span id="sensorErrorText">{{ initial.error or initial.warning or 'None' }}</span>
+        </div>
+        <div class="kv-item">
+            <strong>Reconnection Behavior</strong>
+            <span>Automatic background reconnect every 3 seconds when USB serial device is attached.</span>
+        </div>
+    </div>
+    <p id="saveFeedback" style="margin-top: 12px; font-size: 13.5px; font-weight: 600;"></p>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const hrCanvas = document.getElementById("liveHrChart");
+const tempCanvas = document.getElementById("liveTempChart");
+
+function drawSeriesChart(canvas, points, valueKey, color, fillRgba, unitLabel, decimals) {
+    const ctx = canvas.getContext("2d");
+    const width = Math.max(canvas.clientWidth, 280);
+    const height = window.innerWidth <= 900 ? 240 : 300;
+    const ratio = window.devicePixelRatio || 1;
+    canvas.width = width * ratio;
+    canvas.height = height * ratio;
+    ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+
+    ctx.clearRect(0, 0, width, height);
+
+    const valid = points.filter(p => typeof p[valueKey] === "number" && Number.isFinite(p[valueKey]));
+    if (valid.length === 0) {
+        ctx.fillStyle = "#64748b";
+        ctx.font = "14px Arial";
+        ctx.textAlign = "center";
+        ctx.fillText("Waiting for valid live " + unitLabel + " readings...", width / 2, height / 2);
+        return;
+    }
+
+    const left = 54, right = width - 18, top = 20, bottom = height - 38;
+    const vals = valid.map(p => p[valueKey]);
+    let low = Math.min(...vals);
+    let high = Math.max(...vals);
+    if (low === high) { low -= 2; high += 2; }
+    const pad = Math.max((high - low) * 0.15, 0.5);
+    low -= pad;
+    high += pad;
+
+    const x = i => left + (i / Math.max(valid.length - 1, 1)) * (right - left);
+    const y = v => bottom - ((v - low) / (high - low)) * (bottom - top);
+
+    ctx.font = "12px Arial";
+    ctx.fillStyle = "#64748b";
+    ctx.strokeStyle = "#e5edf2";
+    ctx.lineWidth = 1;
+
+    for (let i = 0; i <= 4; i++) {
+        const val = low + ((high - low) * i) / 4;
+        const yy = y(val);
+        ctx.beginPath();
+        ctx.moveTo(left, yy);
+        ctx.lineTo(right, yy);
+        ctx.stroke();
+        ctx.textAlign = "right";
+        ctx.fillText(val.toFixed(decimals), left - 8, yy + 4);
+    }
+
+    const grad = ctx.createLinearGradient(0, top, 0, bottom);
+    grad.addColorStop(0, fillRgba);
+    grad.addColorStop(1, "rgba(255,255,255,0)");
+
+    ctx.beginPath();
+    ctx.moveTo(x(0), bottom);
+    valid.forEach((p, idx) => ctx.lineTo(x(idx), y(p[valueKey])));
+    ctx.lineTo(x(valid.length - 1), bottom);
+    ctx.closePath();
+    ctx.fillStyle = grad;
+    ctx.fill();
+
+    ctx.beginPath();
+    valid.forEach((p, idx) => {
+        if (idx === 0) ctx.moveTo(x(idx), y(p[valueKey]));
+        else ctx.lineTo(x(idx), y(p[valueKey]));
+    });
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 2.8;
+    ctx.lineJoin = "round";
+    ctx.stroke();
+
+    valid.forEach((p, idx) => {
+        ctx.beginPath();
+        ctx.arc(x(idx), y(p[valueKey]), 3.5, 0, Math.PI * 2);
+        ctx.fillStyle = color;
+        ctx.fill();
+    });
+
+    ctx.fillStyle = "#475569";
+    ctx.textAlign = "center";
+    const firstLabel = valid[0].label || "";
+    const lastLabel = valid[valid.length - 1].label || "";
+    ctx.fillText(firstLabel + "  →  " + lastLabel, (left + right) / 2, height - 10);
+}
+
+let latestSnapshot = {{ initial | tojson }};
+
+function renderLiveState(data) {
+    latestSnapshot = data;
+    const connected = Boolean(data.connected);
+
+    const topPill = document.getElementById("topConnectionPill");
+    const topText = document.getElementById("topConnectionText");
+    const connVal = document.getElementById("connStatusValue");
+
+    if (connected) {
+        topPill.className = "pill pill-success";
+        topText.textContent = "ESP32 Connected";
+        connVal.textContent = "ESP32 Connected";
+        connVal.style.color = "#166534";
+    } else {
+        topPill.className = "pill pill-danger";
+        topText.textContent = "ESP32 Disconnected";
+        connVal.textContent = "ESP32 Disconnected";
+        connVal.style.color = "#991b1b";
+    }
+
+    const hrEl = document.getElementById("hrValue");
+    const fingerBadge = document.getElementById("fingerBadge");
+    const fingerStatusText = document.getElementById("fingerStatusText");
+
+    if (connected && data.finger_detected && data.heart_rate !== null) {
+        hrEl.innerHTML = Number(data.heart_rate).toFixed(1) + ' <span class="stat-unit">BPM</span>';
+        fingerBadge.textContent = "Finger detected on MAX30102 sensor.";
+        fingerBadge.style.color = "#166534";
+        fingerStatusText.textContent = "Finger detected";
+    } else if (connected) {
+        hrEl.innerHTML = '-- <span class="stat-unit">BPM</span>';
+        fingerBadge.textContent = "Place your finger properly on the MAX30102 sensor.";
+        fingerBadge.style.color = "#765600";
+        fingerStatusText.textContent = "Finger not detected — Place your finger properly on the MAX30102 sensor.";
+    } else {
+        hrEl.innerHTML = '-- <span class="stat-unit">BPM</span>';
+        fingerBadge.textContent = data.finger_message || "ESP32 Disconnected";
+        fingerBadge.style.color = "#64748b";
+        fingerStatusText.textContent = "Unavailable (ESP32 disconnected)";
+    }
+
+    const tempEl = document.getElementById("tempValue");
+    if (connected && data.temperature !== null) {
+        tempEl.innerHTML = Number(data.temperature).toFixed(2) + ' <span class="stat-unit">°C</span>';
+    } else {
+        tempEl.innerHTML = '-- <span class="stat-unit">°C</span>';
+    }
+
+    const spo2El = document.getElementById("spo2Value");
+    if (connected && data.spo2_available && data.spo2 !== null) {
+        spo2El.innerHTML = Number(data.spo2).toFixed(1) + ' <span class="stat-unit">%</span>';
+    } else {
+        spo2El.textContent = "Live SpO2: Not Available";
+    }
+
+    document.getElementById("lastUpdated").textContent = data.updated || "Waiting for ESP32 data...";
+    document.getElementById("sensorErrorText").textContent = data.error || data.warning || "None";
+
+    const history = Array.isArray(data.history) ? data.history : [];
+    const hrCount = history.filter(p => typeof p.heart_rate === "number").length;
+    const tempCount = history.filter(p => typeof p.temperature === "number").length;
+    document.getElementById("hrSamplesCount").textContent = hrCount + " samples";
+    document.getElementById("tempSamplesCount").textContent = tempCount + " samples";
+
+    const saveBtn = document.getElementById("saveSnapshotBtn");
+    saveBtn.disabled = !connected || (data.heart_rate === null && data.temperature === null);
+
+    drawSeriesChart(hrCanvas, history, "heart_rate", "#dc2626", "rgba(220,38,38,0.18)", "BPM", 0);
+    drawSeriesChart(tempCanvas, history, "temperature", "#087f8c", "rgba(8,127,140,0.18)", "DS18B20 °C", 2);
+}
+
+async function pollLiveSensor() {
+    try {
+        const res = await fetch("/api/live-sensor", { cache: "no-store" });
+        if (!res.ok) return;
+        const data = await res.json();
+        renderLiveState(data);
+    } catch (err) {
+        document.getElementById("sensorErrorText").textContent = "Unable to reach /api/live-sensor";
+    }
+}
+
+async function saveSnapshot() {
+    const feedback = document.getElementById("saveFeedback");
+    feedback.textContent = "Saving reading...";
+    try {
+        const res = await fetch("/api/live-sensor/save", { method: "POST" });
+        const payload = await res.json();
+        if (res.ok) {
+            feedback.style.color = "#166534";
+            feedback.textContent = payload.message || "Saved to database records.";
+        } else {
+            feedback.style.color = "#991b1b";
+            feedback.textContent = payload.error || "Could not save reading.";
+        }
+    } catch (err) {
+        feedback.style.color = "#991b1b";
+        feedback.textContent = "Request failed while saving reading.";
+    }
+}
+
+renderLiveState(latestSnapshot);
+setInterval(pollLiveSensor, 1500);
+window.addEventListener("resize", () => renderLiveState(latestSnapshot));
+</script>
+{% endblock %}

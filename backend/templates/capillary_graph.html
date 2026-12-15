@@ -1,0 +1,140 @@
+{% extends "base.html" %}
+{% block title %}BioPrint-AI | Capillary Colour Graph{% endblock %}
+{% block page_heading %}Capillary Video Colour Changes{% endblock %}
+
+{% block content %}
+<div class="notice notice-warn">
+    <strong>Experimental Visualization:</strong>
+    Displays average pixel intensity (0–255) over time for Blue, Green, and Red channels from <code>capillary_features.csv</code>.
+    Colour intensity curves are not a clinically validated capillary refill time measurement.
+</div>
+
+<section class="panel" style="margin-bottom: 22px;">
+    <div class="panel-head">
+        <h2>RGB Intensity Over Time</h2>
+        <span class="pill pill-info">{{ graph_data|length }} sampled points</span>
+    </div>
+    <canvas id="colourChart" class="chart-canvas" style="height: 380px;"></canvas>
+    <p style="color: var(--muted); font-size: 13px; margin-top: 12px;">
+        X-axis: Time in seconds · Y-axis: Average pixel intensity (0–255)
+    </p>
+</section>
+
+<section class="panel">
+    <div class="panel-head">
+        <h2>Sampled Frame Data</h2>
+        <a href="/records" class="btn btn-secondary">View Capillary History</a>
+    </div>
+    <div class="table-wrap">
+        <table>
+            <thead>
+                <tr>
+                    <th>Time (s)</th>
+                    <th>Blue (B)</th>
+                    <th>Green (G)</th>
+                    <th>Red (R)</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for row in graph_data[:25] %}
+                <tr>
+                    <td>{{ "%.3f"|format(row.time) }}</td>
+                    <td>{{ "%.2f"|format(row.B) }}</td>
+                    <td>{{ "%.2f"|format(row.G) }}</td>
+                    <td>{{ "%.2f"|format(row.R) }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% if graph_data|length > 25 %}
+    <p style="color: var(--muted); font-size: 12.5px; margin-top: 10px;">
+        Showing first 25 of {{ graph_data|length }} points in table; all points are plotted above.
+    </p>
+    {% endif %}
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const data = {{ graph_data | tojson }};
+const canvas = document.getElementById("colourChart");
+const ctx = canvas.getContext("2d");
+
+function drawGraph() {
+    const width = Math.max(canvas.clientWidth, 300);
+    const height = window.innerWidth <= 900 ? 280 : 380;
+    const ratio = window.devicePixelRatio || 1;
+
+    canvas.width = width * ratio;
+    canvas.height = height * ratio;
+    ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+
+    const left = 55, right = width - 20, top = 38, bottom = height - 48;
+    ctx.clearRect(0, 0, width, height);
+
+    const maxTime = Math.max(...data.map(item => item.time), 1);
+    const xPos = t => left + (t / maxTime) * (right - left);
+    const yPos = v => bottom - (v / 255) * (bottom - top);
+
+    ctx.font = "12px Arial";
+    ctx.fillStyle = "#64748b";
+    ctx.strokeStyle = "#e5edf2";
+    ctx.lineWidth = 1;
+
+    for (let value = 0; value <= 255; value += 50) {
+        const y = yPos(value);
+        ctx.beginPath();
+        ctx.moveTo(left, y);
+        ctx.lineTo(right, y);
+        ctx.stroke();
+        ctx.textAlign = "right";
+        ctx.fillText(value, left - 10, y + 4);
+    }
+
+    ctx.strokeStyle = "#94a3b8";
+    ctx.beginPath();
+    ctx.moveTo(left, top);
+    ctx.lineTo(left, bottom);
+    ctx.lineTo(right, bottom);
+    ctx.stroke();
+
+    const series = [
+        { key: "B", color: "#2563eb", name: "Blue" },
+        { key: "G", color: "#16a34a", name: "Green" },
+        { key: "R", color: "#dc2626", name: "Red" }
+    ];
+
+    series.forEach(line => {
+        ctx.beginPath();
+        ctx.strokeStyle = line.color;
+        ctx.lineWidth = 2.4;
+        ctx.lineJoin = "round";
+        data.forEach((item, index) => {
+            const x = xPos(item.time);
+            const y = yPos(item[line.key]);
+            if (index === 0) ctx.moveTo(x, y);
+            else ctx.lineTo(x, y);
+        });
+        ctx.stroke();
+    });
+
+    let legendX = left;
+    series.forEach(line => {
+        ctx.fillStyle = line.color;
+        ctx.fillRect(legendX, 10, 14, 14);
+        ctx.fillStyle = "#123047";
+        ctx.textAlign = "left";
+        ctx.fillText(line.name, legendX + 20, 21);
+        legendX += 90;
+    });
+
+    ctx.fillStyle = "#475569";
+    ctx.textAlign = "center";
+    ctx.fillText("Time (seconds)", (left + right) / 2, height - 12);
+}
+
+drawGraph();
+window.addEventListener("resize", drawGraph);
+</script>
+{% endblock %}

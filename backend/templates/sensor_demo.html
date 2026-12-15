@@ -1,0 +1,151 @@
+{% extends "base.html" %}
+{% block title %}BioPrint-AI | {{ page_title }}{% endblock %}
+{% block page_heading %}{{ page_heading }}{% endblock %}
+
+{% block content %}
+<div class="notice notice-warn">
+    <strong>DEMO DATA ONLY — SIMULATED READINGS</strong><br>
+    These values are simulated demonstration data from <code>{{ csv_name }}</code>, not live patient measurements.
+    {% if show_live_spo2_unavailable %}
+    <br><strong>Live SpO2: Not Available</strong> — Live SpO2 calculation is disabled because uncalibrated DIY MAX30102 readings are not clinically validated.
+    {% else %}
+    <br>For physical ESP32 hardware readings, open <a href="/live"><strong>Live ESP32 Monitoring →</strong></a>.
+    {% endif %}
+</div>
+
+<section class="grid">
+    <article class="panel">
+        <div class="stat-label">Average (Demo)</div>
+        <div class="stat-value">{{ average_val }} <span class="stat-unit">{{ unit }}</span></div>
+    </article>
+    <article class="panel">
+        <div class="stat-label">Minimum (Demo)</div>
+        <div class="stat-value">{{ min_val }} <span class="stat-unit">{{ unit }}</span></div>
+    </article>
+    <article class="panel">
+        <div class="stat-label">Maximum (Demo)</div>
+        <div class="stat-value">{{ max_val }} <span class="stat-unit">{{ unit }}</span></div>
+    </article>
+    <article class="panel">
+        <div class="stat-label">Total Demo Readings</div>
+        <div class="stat-value">{{ rows|length }}</div>
+    </article>
+</section>
+
+<section class="panel" style="margin-bottom: 22px;">
+    <div class="panel-head">
+        <h2>{{ chart_title }}</h2>
+        <span class="pill pill-warn">Simulated Demonstration</span>
+    </div>
+    <canvas id="demoChart" class="chart-canvas"></canvas>
+</section>
+
+<section class="panel">
+    <h2>{{ table_title }}</h2>
+    <div class="table-wrap">
+        <table>
+            <thead>
+                <tr>
+                    <th>Reading Number</th>
+                    <th>{{ value_header }}</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for item in rows %}
+                <tr>
+                    <td>{{ item.reading }}</td>
+                    <td>{{ "%.1f"|format(item.value) }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const chartData = {{ rows | tojson }};
+const lineColor = {{ line_color | tojson }};
+const fillColor = {{ fill_color | tojson }};
+const decimals = {{ decimals }};
+const canvas = document.getElementById("demoChart");
+const ctx = canvas.getContext("2d");
+
+function drawChart() {
+    const width = Math.max(canvas.clientWidth, 280);
+    const height = window.innerWidth <= 900 ? 240 : 300;
+    const ratio = window.devicePixelRatio || 1;
+    canvas.width = width * ratio;
+    canvas.height = height * ratio;
+    ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+
+    const left = 55, right = width - 18, top = 22, bottom = height - 42;
+    const values = chartData.map(item => item.value);
+    let low = Math.min(...values);
+    let high = Math.max(...values);
+    if (low === high) { low -= 2; high += 2; }
+    const pad = Math.max((high - low) * 0.15, 0.5);
+    low -= pad;
+    high += pad;
+
+    const x = i => left + (i / Math.max(chartData.length - 1, 1)) * (right - left);
+    const y = v => bottom - ((v - low) / (high - low)) * (bottom - top);
+
+    ctx.clearRect(0, 0, width, height);
+    ctx.font = "12px Arial";
+    ctx.fillStyle = "#64748b";
+    ctx.strokeStyle = "#e5edf2";
+    ctx.lineWidth = 1;
+
+    for (let i = 0; i <= 4; i++) {
+        const value = low + (high - low) * i / 4;
+        const yy = y(value);
+        ctx.beginPath();
+        ctx.moveTo(left, yy);
+        ctx.lineTo(right, yy);
+        ctx.stroke();
+        ctx.textAlign = "right";
+        ctx.fillText(value.toFixed(decimals), left - 9, yy + 4);
+    }
+
+    if (chartData.length > 0) {
+        const gradient = ctx.createLinearGradient(0, top, 0, bottom);
+        gradient.addColorStop(0, fillColor);
+        gradient.addColorStop(1, "rgba(255,255,255,0)");
+
+        ctx.beginPath();
+        ctx.moveTo(x(0), bottom);
+        chartData.forEach((item, i) => ctx.lineTo(x(i), y(item.value)));
+        ctx.lineTo(x(chartData.length - 1), bottom);
+        ctx.closePath();
+        ctx.fillStyle = gradient;
+        ctx.fill();
+
+        ctx.beginPath();
+        chartData.forEach((item, i) => {
+            if (i === 0) ctx.moveTo(x(i), y(item.value));
+            else ctx.lineTo(x(i), y(item.value));
+        });
+        ctx.strokeStyle = lineColor;
+        ctx.lineWidth = 3;
+        ctx.lineJoin = "round";
+        ctx.stroke();
+
+        chartData.forEach((item, i) => {
+            ctx.beginPath();
+            ctx.arc(x(i), y(item.value), 4, 0, Math.PI * 2);
+            ctx.fillStyle = lineColor;
+            ctx.fill();
+        });
+    }
+
+    ctx.fillStyle = "#475569";
+    ctx.textAlign = "center";
+    ctx.fillText("Reading Number (Simulated)", (left + right) / 2, height - 10);
+}
+
+drawChart();
+window.addEventListener("resize", drawChart);
+</script>
+{% endblock %}

@@ -1,0 +1,149 @@
+{% extends "base.html" %}
+{% block title %}BioPrint-AI | Health Monitoring Dashboard{% endblock %}
+{% block page_heading %}Health Monitoring Dashboard{% endblock %}
+
+{% block content %}
+<section class="hero">
+    <div>
+        <h2>Welcome to BioPrint-AI</h2>
+        <p>
+            An integrated academic healthcare prototype combining nail-bed BGR/HSV image analysis,
+            capillary video colour tracking, live ESP32 MAX30102 &amp; DS18B20 sensor telemetry,
+            and timestamped analysis records.
+        </p>
+    </div>
+    <div class="hero-actions">
+        <a href="/live" class="btn btn-light">📡 Open Live ESP32 Monitoring →</a>
+        <a href="/records" class="btn btn-light">🗄️ View Records</a>
+    </div>
+</section>
+
+<div class="notice notice-info">
+    <strong>Prototype Scope Notice:</strong>
+    Live ESP32 telemetry comes from physical MAX30102 and DS18B20 hardware when connected.
+    The Heart Rate, SpO2, and Temperature archive pages use simulated demonstration CSVs and are clearly labelled.
+    This system is an educational engineering prototype and does not provide medical diagnoses.
+</div>
+
+<h2 class="section-title">Live Hardware &amp; Monitoring Modules</h2>
+<div class="grid">
+    <article class="card">
+        <div>
+            <div class="card-icon">📡</div>
+            <h3>Live ESP32 Monitoring</h3>
+            <p>
+                Real-time MAX30102 heart rate and DS18B20 sensor temperature over USB serial
+                (<code>{{ sensor_summary.port }}</code>).
+            </p>
+        </div>
+        <a href="/live" class="card-link">Open Live Monitor →</a>
+    </article>
+
+    <article class="card">
+        <div>
+            <div class="card-icon">🖼️</div>
+            <h3>Nail Image Analysis</h3>
+            <p>Upload a nail image, select the nail ROI, and extract BGR &amp; HSV colour features.</p>
+        </div>
+        <a href="#nail-upload" class="card-link">Upload Nail Image →</a>
+    </article>
+
+    <article class="card">
+        <div>
+            <div class="card-icon">🎥</div>
+            <h3>Capillary Video Analysis</h3>
+            <p>Analyse colour-channel variations over time from a selected finger region in video.</p>
+        </div>
+        <a href="#capillary-upload" class="card-link">Upload Capillary Video →</a>
+    </article>
+
+    <article class="card">
+        <div>
+            <div class="card-icon">❤️</div>
+            <h3>Heart Rate (Demo)</h3>
+            <p>Simulated heart rate demonstration dataset, summary metrics, and trend chart.</p>
+        </div>
+        <a href="/heart-rate" class="card-link">View Demo Data →</a>
+    </article>
+
+    <article class="card">
+        <div>
+            <div class="card-icon">🫁</div>
+            <h3>SpO2 Monitoring (Demo)</h3>
+            <p>Simulated SpO2 demonstration dataset. Live SpO2 is marked Not Available without calibration.</p>
+        </div>
+        <a href="/spo2" class="card-link">View Demo Data →</a>
+    </article>
+
+    <article class="card">
+        <div>
+            <div class="card-icon">🌡️</div>
+            <h3>Temperature (Demo)</h3>
+            <p>Simulated temperature demonstration dataset alongside a direct link to live DS18B20 readings.</p>
+        </div>
+        <a href="/temperature" class="card-link">View Demo Data →</a>
+    </article>
+</div>
+
+<h2 class="section-title">Image and Video Analysis</h2>
+<div class="grid-2">
+    <section class="panel" id="nail-upload">
+        <div class="card-icon">🖼️</div>
+        <h2>Nail Image Analysis</h2>
+        <p style="color: var(--muted); font-size: 14px;">
+            Upload a clear nail photograph (JPG, JPEG, PNG). You will draw the region of interest before BGR/HSV extraction.
+        </p>
+        <form action="/upload" method="POST" enctype="multipart/form-data">
+            <input type="file" name="nail_image" accept=".jpg,.jpeg,.png" required>
+            <button type="submit" class="btn-full">Upload &amp; Select Nail Region</button>
+        </form>
+    </section>
+
+    <section class="panel" id="capillary-upload">
+        <div class="card-icon">🎥</div>
+        <h2>Capillary Video Analysis</h2>
+        <p style="color: var(--muted); font-size: 14px;">
+            Upload a finger video in MP4, MOV, or AVI format to extract frame-by-frame colour variations.
+        </p>
+        <form action="/capillary-upload" method="POST" enctype="multipart/form-data">
+            <input type="file" name="capillary_video" accept=".mov,.mp4,.avi" required>
+            <button type="submit" class="btn-full">Upload &amp; Select Video Region</button>
+        </form>
+    </section>
+</div>
+
+<h2 class="section-title">Database, Graphs &amp; Machine Learning</h2>
+<div class="grid">
+    <article class="card">
+        <div>
+            <div class="card-icon">🗄️</div>
+            <h3>Patient &amp; Analysis Records</h3>
+            <p>
+                {{ record_count }} nail feature records stored in SQLite, plus capillary and saved hardware snapshots.
+            </p>
+        </div>
+        <a href="/records" class="card-link">View All Records →</a>
+    </article>
+
+    <article class="card">
+        <div>
+            <div class="card-icon">📈</div>
+            <h3>Capillary Colour Graph</h3>
+            <p>Visualize Blue, Green, and Red pixel intensity changes over time from the latest analysed video.</p>
+        </div>
+        <a href="/capillary-graph" class="card-link">Open Graph →</a>
+    </article>
+
+    <article class="card">
+        <div>
+            <div class="card-icon">🤖</div>
+            <h3>Machine Learning Status</h3>
+            <p>
+                Current status: <strong>{{ 'Model Trained' if ml_summary.model_trained else 'Model Not Trained' }}</strong>
+                ({{ ml_summary.labelled_count }}/{{ ml_summary.training_total_rows }} verified labels).
+            </p>
+        </div>
+        <a href="/ml-status" class="card-link">Inspect ML Status →</a>
+    </article>
+</div>
+{% endblock %}

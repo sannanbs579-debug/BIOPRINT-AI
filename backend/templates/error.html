@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}BioPrint-AI | {{ title or "Error" }}{% endblock %}
+{% block page_heading %}{{ title or "Request Error" }}{% endblock %}
+
+{% block content %}
+<div class="notice notice-danger">
+    <strong>{{ title or "Unable to complete request" }}</strong><br>
+    {{ message }}
+</div>
+
+<section class="panel">
+    <p style="color: var(--muted);">
+        Please verify the uploaded file format and try again, or return to the dashboard.
+    </p>
+    <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+        <a href="/" class="btn">← Back to Dashboard</a>
+        <a href="/live" class="btn btn-secondary">Live ESP32 Monitoring</a>
+    </div>
+</section>
+{% endblock %}

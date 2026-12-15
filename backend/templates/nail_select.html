@@ -1,0 +1,131 @@
+{% extends "base.html" %}
+{% block title %}BioPrint-AI | Select Nail Region{% endblock %}
+{% block page_heading %}Select Nail Region{% endblock %}
+
+{% block content %}
+<div class="notice notice-info">
+    <strong>Step 2 of 2:</strong> Click and drag a rectangle over the nail bed, then click <strong>Analyse Nail Image</strong>.
+</div>
+
+<section class="panel roi-wrap">
+    <canvas id="canvas" class="roi-canvas"></canvas>
+
+    <form action="/analyse" method="POST" id="analysisForm" style="margin-top: 18px;">
+        <input type="hidden" name="filename" value="{{ filename }}">
+        <input type="hidden" name="x" id="x">
+        <input type="hidden" name="y" id="y">
+        <input type="hidden" name="width" id="width">
+        <input type="hidden" name="height" id="height">
+
+        <p id="roiDims" style="color: var(--muted); font-size: 13.5px; margin-bottom: 14px;">
+            No region selected yet.
+        </p>
+        <div style="display: flex; justify-content: center; gap: 12px; flex-wrap: wrap;">
+            <button type="submit">Analyse Nail Image</button>
+            <button type="button" class="btn-secondary" id="resetBtn">Reset Selection</button>
+            <a href="/" class="btn btn-secondary">← Back to Dashboard</a>
+        </div>
+    </form>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const image = new Image();
+image.src = "{{ url_for('uploaded_file', filename=filename) }}";
+
+const canvas = document.getElementById("canvas");
+const ctx = canvas.getContext("2d");
+const roiDims = document.getElementById("roiDims");
+
+let drawing = false;
+let startX = 0, startY = 0, endX = 0, endY = 0;
+
+image.onload = function() {
+    canvas.width = image.naturalWidth;
+    canvas.height = image.naturalHeight;
+    drawImage();
+};
+
+function getPosition(event) {
+    const rect = canvas.getBoundingClientRect();
+    return {
+        x: Math.max(0, Math.min(canvas.width, (event.clientX - rect.left) * canvas.width / rect.width)),
+        y: Math.max(0, Math.min(canvas.height, (event.clientY - rect.top) * canvas.height / rect.height))
+    };
+}
+
+function drawImage() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(image, 0, 0);
+
+    const w = Math.abs(endX - startX);
+    const h = Math.abs(endY - startY);
+    if (w > 0 && h > 0) {
+        ctx.strokeStyle = "#ef4444";
+        ctx.lineWidth = Math.max(3, Math.round(canvas.width / 250));
+        ctx.strokeRect(Math.min(startX, endX), Math.min(startY, endY), w, h);
+    }
+}
+
+function updateHiddenFields() {
+    const rx = Math.round(Math.min(startX, endX));
+    const ry = Math.round(Math.min(startY, endY));
+    const rw = Math.round(Math.abs(endX - startX));
+    const rh = Math.round(Math.abs(endY - startY));
+
+    document.getElementById("x").value = rx;
+    document.getElementById("y").value = ry;
+    document.getElementById("width").value = rw;
+    document.getElementById("height").value = rh;
+
+    roiDims.textContent = (rw > 0 && rh > 0)
+        ? `Selected ROI: x=${rx}, y=${ry}, width=${rw}px, height=${rh}px`
+        : "No region selected yet.";
+}
+
+canvas.addEventListener("pointerdown", function(event) {
+    drawing = true;
+    const p = getPosition(event);
+    startX = p.x;
+    startY = p.y;
+    endX = startX;
+    endY = startY;
+    canvas.setPointerCapture(event.pointerId);
+    drawImage();
+});
+
+canvas.addEventListener("pointermove", function(event) {
+    if (!drawing) return;
+    const p = getPosition(event);
+    endX = p.x;
+    endY = p.y;
+    drawImage();
+});
+
+canvas.addEventListener("pointerup", function(event) {
+    if (!drawing) return;
+    drawing = false;
+    const p = getPosition(event);
+    endX = p.x;
+    endY = p.y;
+    drawImage();
+    updateHiddenFields();
+});
+
+document.getElementById("resetBtn").addEventListener("click", function() {
+    startX = startY = endX = endY = 0;
+    drawImage();
+    updateHiddenFields();
+});
+
+document.getElementById("analysisForm").addEventListener("submit", function(event) {
+    const width = Number(document.getElementById("width").value);
+    const height = Number(document.getElementById("height").value);
+    if (width < 4 || height < 4) {
+        event.preventDefault();
+        alert("Please draw a nail region (at least 4x4 pixels) first.");
+    }
+});
+</script>
+{% endblock %}

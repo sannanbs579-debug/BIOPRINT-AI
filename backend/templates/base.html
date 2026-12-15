@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{% block title %}BioPrint-AI{% endblock %}</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    {% block head_extra %}{% endblock %}
+</head>
+<body>
+<div class="layout">
+    <aside class="sidebar" id="sidebar">
+        <div class="brand-wrap">
+            <div class="brand">BioPrint<span>-AI</span></div>
+            <button type="button" class="sidebar-close" id="sidebarClose" aria-label="Close menu">✕</button>
+        </div>
+        <small class="brand-sub">AI &amp; IoT Healthcare Prototype</small>
+
+        <div class="nav-title">Overview &amp; Live IoT</div>
+        <a href="/" class="{{ 'active' if active_page == 'dashboard' else '' }}">🏠 Dashboard</a>
+        <a href="/live" class="live-link {{ 'active' if active_page == 'live' else '' }}">📡 Live ESP32 Sensors</a>
+
+        <div class="nav-title">Image &amp; Video Analysis</div>
+        <a href="/#nail-upload" class="{{ 'active' if active_page == 'nail' else '' }}">🖼️ Nail Image Analysis</a>
+        <a href="/#capillary-upload" class="{{ 'active' if active_page == 'capillary' else '' }}">🎥 Capillary Video Analysis</a>
+        <a href="/capillary-graph" class="{{ 'active' if active_page == 'capillary_graph' else '' }}">📈 Capillary Graph</a>
+
+        <div class="nav-title">Demo Monitoring</div>
+        <a href="/heart-rate" class="{{ 'active' if active_page == 'heart_rate' else '' }}">❤️ Heart Rate (Demo)</a>
+        <a href="/spo2" class="{{ 'active' if active_page == 'spo2' else '' }}">🫁 SpO2 (Demo)</a>
+        <a href="/temperature" class="{{ 'active' if active_page == 'temperature' else '' }}">🌡️ Temperature (Demo)</a>
+
+        <div class="nav-title">Records &amp; AI</div>
+        <a href="/records" class="{{ 'active' if active_page == 'records' else '' }}">🗄️ Patient Records</a>
+        <a href="/ml-status" class="{{ 'active' if active_page == 'ml_status' else '' }}">🤖 ML Model Status</a>
+    </aside>
+
+    <main class="main">
+        <header class="topbar">
+            <div class="topbar-left">
+                <button type="button" class="menu-toggle" id="menuToggle" aria-label="Open menu">☰</button>
+                <h1>{% block page_heading %}BioPrint-AI{% endblock %}</h1>
+            </div>
+            <div class="topbar-badges">
+                {% block topbar_badges %}
+                <span class="pill pill-success"><span class="dot"></span> Server Active</span>
+                <a href="/live" class="pill {{ 'pill-success' if sensor_summary.connected else 'pill-warn' }}">
+                    <span class="dot"></span>
+                    {{ 'ESP32 Connected' if sensor_summary.connected else 'ESP32 Disconnected' }}
+                </a>
+                {% endblock %}
+            </div>
+        </header>
+
+        {% block content %}{% endblock %}
+
+        <footer class="footer">
+            BioPrint-AI · AI-Powered Healthcare Monitoring &amp; Analysis Prototype · Educational use only — not a clinically validated medical diagnostic system.
+        </footer>
+    </main>
+</div>
+
+<script>
+(function () {
+    const sidebar = document.getElementById("sidebar");
+    const openBtn = document.getElementById("menuToggle");
+    const closeBtn = document.getElementById("sidebarClose");
+    if (openBtn && sidebar) {
+        openBtn.addEventListener("click", () => sidebar.classList.add("open"));
+    }
+    if (closeBtn && sidebar) {
+        closeBtn.addEventListener("click", () => sidebar.classList.remove("open"));
+    }
+})();
+</script>
+{% block scripts %}{% endblock %}
+</body>
+</html>

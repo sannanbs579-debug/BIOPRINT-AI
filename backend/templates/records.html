@@ -1,0 +1,188 @@
+{% extends "base.html" %}
+{% block title %}BioPrint-AI | Patient & Analysis Records{% endblock %}
+{% block page_heading %}Patient &amp; Analysis Records{% endblock %}
+
+{% block content %}
+<div class="notice notice-info">
+    <strong>BioPrint-AI SQLite Database:</strong>
+    Displays saved nail-image BGR/HSV records, capillary video analysis history, and saved ESP32 live hardware snapshots.
+    Unlabelled nail rows are marked <em>Not labelled</em>. Records are experimental data and do not constitute a clinical diagnosis.
+</div>
+
+<section class="grid">
+    <article class="panel">
+        <div class="stat-label">Nail Image Records</div>
+        <div class="stat-value">{{ records|length }}</div>
+        <div class="stat-sub">{{ labelled_count }} labelled · {{ unlabelled_count }} unlabelled</div>
+    </article>
+    <article class="panel">
+        <div class="stat-label">Capillary Video Analyses</div>
+        <div class="stat-value">{{ capillary_records|length }}</div>
+    </article>
+    <article class="panel">
+        <div class="stat-label">Saved Sensor Snapshots</div>
+        <div class="stat-value">{{ sensor_records|length }}</div>
+    </article>
+</section>
+
+<!-- Nail Image Feature Records -->
+<section class="panel" style="margin-bottom: 22px;">
+    <div class="panel-head">
+        <h2>Nail Image Feature Records</h2>
+        <input id="recordSearch" class="search" type="search" placeholder="Search records by ID, label or date..." aria-label="Search saved records">
+    </div>
+
+    {% if records %}
+    <div class="table-wrap">
+        <table id="recordsTable">
+            <thead>
+                <tr>
+                    <th>ID</th>
+                    <th>Blue</th>
+                    <th>Green</th>
+                    <th>Red</th>
+                    <th>Hue</th>
+                    <th>Saturation</th>
+                    <th>Brightness</th>
+                    <th>Label</th>
+                    <th>Created At</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for record in records %}
+                <tr>
+                    <td>{{ record[0] }}</td>
+                    <td>{{ "%.2f"|format(record[1]) }}</td>
+                    <td>{{ "%.2f"|format(record[2]) }}</td>
+                    <td>{{ "%.2f"|format(record[3]) }}</td>
+                    <td>{{ "%.2f"|format(record[4]) }}</td>
+                    <td>{{ "%.2f"|format(record[5]) }}</td>
+                    <td>{{ "%.2f"|format(record[6]) }}</td>
+                    <td>
+                        {% if record[7] %}
+                            <span class="pill pill-success">{{ record[7] }}</span>
+                        {% else %}
+                            <span class="pill pill-warn">Not labelled</span>
+                        {% endif %}
+                    </td>
+                    <td>{{ record[8] }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+        <p id="noMatches" style="display:none; text-align:center; color:var(--muted); padding:20px;">
+            No records match your search.
+        </p>
+    </div>
+    {% else %}
+    <p style="color: var(--muted);">No nail feature records saved yet.</p>
+    {% endif %}
+</section>
+
+<!-- Capillary Analysis History -->
+<section class="panel" style="margin-bottom: 22px;">
+    <div class="panel-head">
+        <h2>Capillary Video Analysis History</h2>
+        <a href="/capillary-graph" class="btn btn-secondary">View Latest Graph</a>
+    </div>
+    {% if capillary_records %}
+    <div class="table-wrap">
+        <table>
+            <thead>
+                <tr>
+                    <th>ID</th>
+                    <th>Video</th>
+                    <th>FPS</th>
+                    <th>Duration (s)</th>
+                    <th>Frames</th>
+                    <th>Mean B / G / R</th>
+                    <th>ROI (x,y,w,h)</th>
+                    <th>Analysed At</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for item in capillary_records %}
+                <tr>
+                    <td>{{ item[0] }}</td>
+                    <td><code>{{ item[1] }}</code></td>
+                    <td>{{ "%.1f"|format(item[2]) }}</td>
+                    <td>{{ "%.2f"|format(item[3]) }}</td>
+                    <td>{{ item[4] }}</td>
+                    <td>{{ "%.1f"|format(item[5]) }} / {{ "%.1f"|format(item[6]) }} / {{ "%.1f"|format(item[7]) }}</td>
+                    <td>{{ item[11] }}, {{ item[12] }}, {{ item[13] }}×{{ item[14] }}</td>
+                    <td>{{ item[15] }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% else %}
+    <p style="color: var(--muted);">No capillary video analyses recorded in history yet. Analyse a video to store a timestamped summary.</p>
+    {% endif %}
+</section>
+
+<!-- Saved Live Sensor Snapshots -->
+<section class="panel">
+    <div class="panel-head">
+        <h2>Saved ESP32 Sensor Snapshots</h2>
+        <a href="/live" class="btn btn-secondary">Open Live Monitor</a>
+    </div>
+    {% if sensor_records %}
+    <div class="table-wrap">
+        <table>
+            <thead>
+                <tr>
+                    <th>ID</th>
+                    <th>Heart Rate (BPM)</th>
+                    <th>Finger Detected</th>
+                    <th>DS18B20 Temp (°C)</th>
+                    <th>SpO2 (%)</th>
+                    <th>Source</th>
+                    <th>Recorded At</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for item in sensor_records %}
+                <tr>
+                    <td>{{ item[0] }}</td>
+                    <td>{{ "%.1f"|format(item[1]) if item[1] is not none else "Not detected" }}</td>
+                    <td>{{ "Yes" if item[2] else "No" }}</td>
+                    <td>{{ "%.2f"|format(item[3]) if item[3] is not none else "--" }}</td>
+                    <td>{{ "%.1f"|format(item[4]) if item[4] is not none else "Not Available" }}</td>
+                    <td><span class="pill pill-info">{{ item[5] }}</span></td>
+                    <td>{{ item[7] }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% else %}
+    <p style="color: var(--muted);">No live hardware snapshots saved yet. Connect the ESP32 and click "Save Current Reading to Records" on the Live Monitor page.</p>
+    {% endif %}
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const searchInput = document.getElementById("recordSearch");
+const table = document.getElementById("recordsTable");
+const noMatches = document.getElementById("noMatches");
+
+if (searchInput && table) {
+    searchInput.addEventListener("input", function () {
+        const query = this.value.trim().toLowerCase();
+        const rows = table.querySelectorAll("tbody tr");
+        let visibleCount = 0;
+
+        rows.forEach(row => {
+            const matches = row.innerText.toLowerCase().includes(query);
+            row.style.display = matches ? "" : "none";
+            if (matches) visibleCount++;
+        });
+
+        noMatches.style.display = visibleCount === 0 ? "block" : "none";
+        table.style.display = visibleCount === 0 ? "none" : "table";
+    });
+}
+</script>
+{% endblock %}

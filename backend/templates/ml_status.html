@@ -1,0 +1,89 @@
+{% extends "base.html" %}
+{% block title %}BioPrint-AI | Machine Learning Status{% endblock %}
+{% block page_heading %}Machine Learning Status{% endblock %}
+
+{% block content %}
+{% if status.model_trained %}
+<div class="notice notice-success">
+    <strong>Experimental Model Trained:</strong>
+    An SVM pipeline trained on verified labelled rows is saved at <code>models/nail_classifier.joblib</code>.
+    This remains an experimental prototype and must not be used for medical decisions.
+</div>
+{% else %}
+<div class="notice notice-warn">
+    <strong>Model Not Trained:</strong>
+    A verified labelled training dataset is required before model training.
+    BioPrint-AI will never train on unlabelled rows or fabricate predictions/accuracy.
+</div>
+{% endif %}
+
+<section class="grid">
+    <article class="panel">
+        <div class="stat-label">Feature Extraction</div>
+        <div class="stat-value" style="font-size: 22px;">Available</div>
+        <div class="stat-sub">Features: {{ status.feature_columns | join(", ") }}</div>
+    </article>
+    <article class="panel">
+        <div class="stat-label">Extracted Feature Records</div>
+        <div class="stat-value">{{ status.feature_count }}</div>
+        <div class="stat-sub">Missing-value rows: {{ status.feature_missing_values }}</div>
+    </article>
+    <article class="panel">
+        <div class="stat-label">Verified Labelled Rows</div>
+        <div class="stat-value">{{ status.labelled_count }} <span class="stat-unit">/ {{ status.training_total_rows }}</span></div>
+        <div class="stat-sub">Unlabelled rows: {{ status.unlabelled_count }}</div>
+    </article>
+    <article class="panel">
+        <div class="stat-label">Trained Model Status</div>
+        <div class="stat-value" style="font-size: 22px;">
+            {{ "Trained" if status.model_trained else "Not Trained" }}
+        </div>
+        <div class="stat-sub">
+            {{ "Ready for experimental inference" if status.model_trained else "Predictions unavailable" }}
+        </div>
+    </article>
+</section>
+
+<section class="panel">
+    <h2>Dataset &amp; Validation Details</h2>
+    <div class="kv-list">
+        <div class="kv-item">
+            <strong>Feature CSV (<code>nail_features.csv</code>)</strong>
+            <span>{{ status.feature_count }} rows ({{ status.feature_missing_values }} with missing values)</span>
+        </div>
+        <div class="kv-item">
+            <strong>Training CSV (<code>nail_training.csv</code>)</strong>
+            <span>{{ "Found" if status.training_file_exists else "Not found" }}</span>
+        </div>
+        <div class="kv-item">
+            <strong>Label Validation Check</strong>
+            <span>{{ status.validation_message }}</span>
+        </div>
+        <div class="kv-item">
+            <strong>Distinct Verified Labels</strong>
+            <span>{{ status.distinct_labels | join(", ") if status.distinct_labels else "None (labels are blank)" }}</span>
+        </div>
+        <div class="kv-item">
+            <strong>Prediction Availability</strong>
+            <span>{{ "Available (experimental)" if status.model_trained else "Unavailable — no validated model has been trained." }}</span>
+        </div>
+        {% if status.model_trained and status.model_metadata %}
+        <div class="kv-item">
+            <strong>Holdout Accuracy (Exploratory)</strong>
+            <span>{{ status.model_metadata.accuracy }} ({{ status.model_metadata.test_rows }} test rows)</span>
+        </div>
+        <div class="kv-item">
+            <strong>Last Trained</strong>
+            <span>{{ status.model_metadata.trained_at }}</span>
+        </div>
+        {% endif %}
+    </div>
+
+    <div style="margin-top: 18px; color: var(--muted); font-size: 13.5px;">
+        <strong>How to train when verified labels are collected:</strong>
+        Fill the <code>label</code> column in <code>dataset/processed_images/nail_training.csv</code> with verified project labels
+        (at least 2 distinct classes, ≥ 2 rows per class, ≥ 8 total rows), then run:
+        <code>python3 backend/ml_model.py --train</code>.
+    </div>
+</section>
+{% endblock %}

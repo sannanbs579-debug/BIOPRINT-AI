@@ -1,0 +1,16 @@
+venv/
+__pycache__/
+*/__pycache__/
+*.pyc
+.DS_Store
+*.zip
+backend/app_before_live_sensors.py
+dataset/capillary_videos/*.mp4
+dataset/capillary_videos/*.mov
+dataset/capillary_videos/*.avi
+hardware/
+documentation/
+frontend/
+models/
+sensor_reader.py
+backend/sensor_reader.py
